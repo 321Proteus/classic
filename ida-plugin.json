@@ -1,0 +1,31 @@
+{
+  "IDAMetadataDescriptorVersion": 1,
+  "plugin": {
+    "name": "classic",
+    "version": "0.1.0",
+    "entryPoint": "classic",
+    "description": "Classic is a WIP utility for extracting vtables and reconstructing C++ OOP structures",
+    "license": "MIT",
+    "idaVersions": ["9.2", "9.3", "9.4", "9.5"],
+    "logoPath": "assets/logo.svg",
+    "categories": [
+      "file-parsers-and-loaders"
+    ],
+    "keywords": ["cpp", "class", "metadata", "object", "rtti"],
+    "urls": {
+      "repository": "https://github.com/321Proteus/classic"
+    },
+    "authors": [
+      {
+        "name": "Bartłomiej Gajda",
+        "email": "bgproteus@gmail.com"
+      }
+    ],
+    "maintainers": [
+      {
+        "name": "Bartłomiej Gajda",
+        "email": "bgproteus@gmail.com"
+      }
+    ]
+  }
+}
