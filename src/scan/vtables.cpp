@@ -24,6 +24,8 @@ size_t count_slots(ea_t ea) {
 		if (!is_loaded(slot) || !is_func_target(read_ptr(slot))) return n;
 		// something else starts here
 		if (n != 0 && has_xref(get_flags(slot))) return n;
+
+		if (is_extern(read_ptr(slot)) && is_itanium_typeinfo(slot)) return n;
 	}
 }
 

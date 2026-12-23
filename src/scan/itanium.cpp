@@ -39,21 +39,24 @@ kind_t kind_from_name(const qstring& n) {
 	return kind_t::NOT_A_CLASS;
 }
 
-kind_t typeinfo_kind(ea_t ti) {
+/** @brief Name of the class the typeinfo @p ti is an object of */
+qstring runtime_class(ea_t ti) {
 	// Its vptr goes to a vtable of the C++ runtime, two words past the symbol.
 	// That may be past the segment if it is imported, so look at the symbol
 	const ea_t vt = read_ptr(ti) - 2 * ptr_size();
-	const kind_t kind = kind_from_name(get_name(vt));
-	if (kind != kind_t::NOT_A_CLASS) return kind;
+	const qstring symbol = get_name(vt);
+	if (symbol.find("_type_info") != qstring::npos) return symbol;
 
 	// a statically linked runtime without symbols has RTTI too
 	const ea_t field = vt + ptr_size();
 	qstring raw;
-	if (!is_loaded(field) || !read_ascii(name_of(read_ptr(field)), &raw))
-		return kind_t::NOT_A_CLASS;
-
-	return kind_from_name(raw);
+	if (!is_loaded(field) || !read_ascii(name_of(read_ptr(field)), &raw) ||
+		raw.find("_type_info") == qstring::npos)
+		return qstring();
+	return raw;
 }
+
+kind_t typeinfo_kind(ea_t ti) { return kind_from_name(runtime_class(ti)); }
 
 /** @brief Name of the class with the typeinfo @p ti, or empty */
 qstring class_name(ea_t ti) {
@@ -65,7 +68,8 @@ qstring class_name(ea_t ti) {
 	// a name, or one in a namespace, in std:: or in a function
 	if (!qisdigit(raw[0]) && strchr("NSZ", raw[0]) == nullptr) return qstring();
 	if (typeinfo_kind(ti) == kind_t::NOT_A_CLASS) return qstring();
-	return demangle(qstring("_Z") + raw);
+	const qstring name = demangle(qstring("_Z") + raw);
+	return name.empty() ? raw : name;
 }
 
 /** @brief Name of the class if its typeinfo is imported, or empty */
@@ -118,16 +122,48 @@ std::vector<base_t> read_bases(ea_t ti) {
 	return out;
 }
 
+/** @brief Whether @p field, a pointer to a typeinfo, is in another typeinfo */
+bool is_in_typeinfo(ea_t field) {
+	const int psz = ptr_size();
+	if (runtime_class(field - 3 * psz).find("__pointer_type_info") !=
+		qstring::npos)
+		return true;
+
+	for (uint32 i = 0; i < MAX_BASES; i++) {
+		const ea_t ti = field - i * 2 * psz - (2 * psz + 8);
+		if (typeinfo_kind(ti) == kind_t::MANY_BASES)
+			return i < read_vmi(ti).count;
+
+		if (!is_loaded(read_ptr(field - (i + 1) * 2 * psz))) return false;
+	}
+
+	return false;
+}
+
+/**
+ * @brief Whether a vtable without slots is at @p ea: a class with virtual bases
+ * needs one for their offsets
+ */
+bool is_empty_vtable(ea_t ea, const std::vector<base_t>& bases) {
+	for (const base_t& b : bases) {
+		if (!b.is_virtual) continue;
+		const sval_t offset = read_sptr(ea + b.offset);
+		return b.offset < 0 && offset > 0 && offset < MAX_OBJECT_SIZE;
+	}
+	return false;
+}
+
 /** @brief Reads the vtable whose typeinfo field is at @p ti_field */
 bool read_vtable(ea_t ti_field, vtable_t* out) {
 	const sval_t to_top = read_sptr(ti_field - ptr_size());
 	if (to_top > 0 || to_top < -MAX_OBJECT_SIZE || to_top % ptr_size() != 0)
 		return false;
+	if (is_in_typeinfo(ti_field)) return false;
 
 	out->ea = ti_field + ptr_size();
 	out->offset = -to_top;
 	out->slots = count_slots(out->ea);
-	return out->slots != 0;
+	return true;
 }
 
 /** @brief Whether another symbol starts at @p ea. IDA labels the vtables inside
@@ -148,6 +184,11 @@ bool is_symbol_start(ea_t ea) {
 
 } // namespace
 
+bool is_itanium_typeinfo(ea_t ea) {
+	qstring name;
+	return read_ascii(name_of(ea), &name) && !runtime_class(ea).empty();
+}
+
 std::vector<vtable_t> itanium_vtables_at(ea_t start) {
 	std::vector<vtable_t> out;
 	const int psz = ptr_size();
@@ -159,11 +200,14 @@ std::vector<vtable_t> itanium_vtables_at(ea_t start) {
 		if (typeinfo != BADADDR && ti != typeinfo) continue;
 
 		vtable_t vt;
-		if (!read_vtable(ea + psz, &vt)) continue;
+		if (!read_vtable(ea + psz, &vt) || vt.slots == 0) continue;
+		if (vt.offset == 0 && !out.empty()) break;
+
 		typeinfo = ti;
 		out.push_back(vt);
 		ea = vt.ea + (vt.slots - 1) * psz;
 	}
+
 	return out;
 }
 
@@ -185,7 +229,9 @@ void scan_itanium(const pointer_index_t& index, class_list_t& out) {
 	for (class_t* c : found) {
 		vtable_t vt;
 		for (const pointer_t& p : pointers_to(index.to_data, c->typeinfo))
-			if (read_vtable(p.at, &vt)) c->add_vtable(vt);
+			if (read_vtable(p.at, &vt) &&
+				(vt.slots != 0 || is_empty_vtable(vt.ea, c->bases)))
+				c->add_vtable(vt);
 
 		for (const base_t& b : c->bases)
 			if (is_extern(b.typeinfo)) {

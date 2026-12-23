@@ -26,13 +26,17 @@ void finish_itanium(class_list_t& out);
 /** @brief Classes, bases and vtables from MSVC RTTI */
 void scan_msvc(const pointer_index_t& index, class_list_t& out);
 
-/** @brief Sizes, bases and destructors of the classes MSVC code throws */
+/** @brief Sizes and special methods of the classes MSVC code throws */
 void scan_msvc_throws(const pointer_index_t& index, class_list_t& out);
 
 /** @brief Methods, and vtables without RTTI, from the names in the database */
 void scan_symbols(class_list_t& out);
 
-/** @brief Class sizes from the local types */
+/**
+ * @brief Class sizes from the types of the database. These may be of another
+ * version of a library, or of something else with the same name, so only those
+ * that fit the bases and vtables are used
+ */
 void scan_types(class_list_t& out);
 
 /** @brief Code pointer tables that look like vtables of no known class */
@@ -40,6 +44,9 @@ void scan_candidates(const pointer_index_t& index, class_list_t& out);
 
 /** @brief The number of consecutive slots of the vtable at @p ea */
 size_t count_slots(ea_t ea);
+
+/** @brief Whether a typeinfo of any type, not only of a class, is at @p ea */
+bool is_itanium_typeinfo(ea_t ea);
 
 /**
  * @brief Finds the vtables in a `_ZTV` or `_ZTC` symbol, which starts before
