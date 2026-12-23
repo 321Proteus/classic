@@ -27,20 +27,44 @@ ea_t name_of(ea_t ti) {
 	return is_loaded(p) ? p : untag(p);
 }
 
-/** @brief Name of the class with the typeinfo @p ti, or empty */
-qstring class_name(ea_t ti) {
-	if (!is_loaded(ti)) return qstring();
+enum class kind_t { NOT_A_CLASS, NO_BASES, ONE_BASE, MANY_BASES };
 
+/** @brief Kind of typeinfo from the name of its own class */
+kind_t kind_from_name(const qstring& n) {
+	if (n.find("__vmi_class_type_info") != qstring::npos)
+		return kind_t::MANY_BASES;
+	if (n.find("__si_class_type_info") != qstring::npos)
+		return kind_t::ONE_BASE;
+	if (n.find("__class_type_info") != qstring::npos) return kind_t::NO_BASES;
+	return kind_t::NOT_A_CLASS;
+}
+
+kind_t typeinfo_kind(ea_t ti) {
 	// Its vptr goes to a vtable of the C++ runtime, two words past the symbol.
 	// That may be past the segment if it is imported, so look at the symbol
 	const ea_t vt = read_ptr(ti) - 2 * ptr_size();
-	if (!is_extern(vt) && !is_data_seg(getseg(vt))) return qstring();
+	const kind_t kind = kind_from_name(get_name(vt));
+	if (kind != kind_t::NOT_A_CLASS) return kind;
+
+	// a statically linked runtime without symbols has RTTI too
+	const ea_t field = vt + ptr_size();
+	qstring raw;
+	if (!is_loaded(field) || !read_ascii(name_of(read_ptr(field)), &raw))
+		return kind_t::NOT_A_CLASS;
+
+	return kind_from_name(raw);
+}
+
+/** @brief Name of the class with the typeinfo @p ti, or empty */
+qstring class_name(ea_t ti) {
+	if (!is_loaded(ti)) return qstring();
 
 	qstring raw;
 	if (!read_ascii(name_of(ti), &raw)) return qstring();
 	if (raw[0] == '*') raw.remove(0, 1); // GCC: a class local to its file
 	// a name, or one in a namespace, in std:: or in a function
 	if (!qisdigit(raw[0]) && strchr("NSZ", raw[0]) == nullptr) return qstring();
+	if (typeinfo_kind(ti) == kind_t::NOT_A_CLASS) return qstring();
 	return demangle(qstring("_Z") + raw);
 }
 
@@ -59,8 +83,6 @@ qstring any_class_name(ea_t ti) {
 	return n.empty() ? imported_name(ti) : n;
 }
 
-enum class kind_t { NO_BASES, ONE_BASE, MANY_BASES };
-
 struct vmi_t {
 	uint32 count;
 	ea_t bases;
@@ -71,31 +93,6 @@ vmi_t read_vmi(ea_t ti) {
 	return { get_dword(ea + 4), ea + 8 };
 }
 
-bool is_vmi(ea_t ti) {
-	const vmi_t v = read_vmi(ti);
-	if (v.count == 0 || v.count > MAX_BASES) return false;
-	for (uint32 i = 0; i < v.count; i++)
-		if (any_class_name(read_ptr(v.bases + i * 2 * ptr_size())).empty())
-			return false;
-	return true;
-}
-
-kind_t typeinfo_kind(ea_t ti) {
-	// the vptr is two words past the symbol
-	const qstring vt = get_name(read_ptr(ti) - 2 * ptr_size());
-	if (vt.find("__vmi_class_type_info") != qstring::npos)
-		return kind_t::MANY_BASES;
-	if (vt.find("__si_class_type_info") != qstring::npos)
-		return kind_t::ONE_BASE;
-	if (vt.find("__class_type_info") != qstring::npos) return kind_t::NO_BASES;
-
-	// a statically linked runtime without symbols
-	if (is_vmi(ti)) return kind_t::MANY_BASES;
-	if (!any_class_name(read_ptr(ti + 2 * ptr_size())).empty())
-		return kind_t::ONE_BASE;
-	return kind_t::NO_BASES;
-}
-
 std::vector<base_t> read_bases(ea_t ti) {
 	std::vector<base_t> out;
 	auto add = [&](ea_t base_ti, sval_t offset, bool is_virtual) {
@@ -104,7 +101,8 @@ std::vector<base_t> read_bases(ea_t ti) {
 	};
 
 	switch (typeinfo_kind(ti)) {
-	case kind_t::NO_BASES: break;
+	case kind_t::NOT_A_CLASS:
+	case kind_t::NO_BASES:	  break;
 	case kind_t::ONE_BASE: add(read_ptr(ti + 2 * ptr_size()), 0, false); break;
 	case kind_t::MANY_BASES: {
 		const vmi_t v = read_vmi(ti);
