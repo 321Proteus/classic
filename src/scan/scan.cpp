@@ -1,4 +1,5 @@
 #include "scan.hpp"
+#include "library.hpp"
 #include "sources.hpp"
 #include "util/log.hpp"
 
@@ -88,6 +89,8 @@ void print_report(const class_list_t& list) {
 	}
 	for (const vtable_t& vt : list.candidates)
 		print_vtable("", vt);
+	for (const auto& [c, reason] : find_library(list, load_settings()))
+		msg("library\t%s\t%s\n", c->name.c_str(), reason.c_str());
 }
 
 } // namespace classic

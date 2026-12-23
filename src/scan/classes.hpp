@@ -77,6 +77,11 @@ struct class_t {
 /** @brief The result of a scan */
 class class_list_t {
 public:
+	class_list_t() = default;
+	// a copy's maps would point to the classes of the original
+	class_list_t(class_list_t&&) = default;
+	class_list_t& operator=(class_list_t&&) = default;
+
 	std::deque<class_t> classes;	  /**< Adding one keeps references valid */
 	std::vector<vtable_t> candidates; /**< Look like vtables, no class known */
 
@@ -92,6 +97,8 @@ public:
 	 * anonymous namespaces of different files */
 	class_t* find(const qstring& name);
 	bool is_ambiguous(const qstring& name) const;
+	/** @brief The class @p base refers to, null if unknown */
+	const class_t* find_base(const base_t& base) const;
 
 private:
 	std::map<ea_t, class_t*> by_typeinfo_;

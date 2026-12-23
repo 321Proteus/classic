@@ -9,7 +9,7 @@ namespace classic {
 namespace {
 
 constexpr int WIDTHS[] = { 40 };
-constexpr const char* HEADER[] = { "Namespace or class" };
+constexpr const char* HEADER[] = { "Namespace, class or prefix*" };
 
 /** @brief The list of library scopes in the form */
 class scopes_chooser_t : public chooser_t {
@@ -17,7 +17,8 @@ public:
 	explicit scopes_chooser_t(std::vector<qstring>& scopes)
 		: chooser_t(CH_KEEP | CH_CAN_INS | CH_CAN_DEL | CH_CAN_EDIT |
 						CH_NO_STATUS_BAR | CH_NO_FILTER,
-			  qnumber(WIDTHS), WIDTHS, HEADER, "Library namespaces"),
+			  qnumber(WIDTHS), WIDTHS, HEADER,
+			  "Library namespaces and classes"),
 		  scopes_(scopes) {
 		icon = -1;
 		popup_names[POPUP_INS] = "Add...";
@@ -59,7 +60,8 @@ private:
 
 	/** @return false if there is nothing to change */
 	bool ask(qstring* scope) const {
-		if (!ask_str(scope, HIST_IDENT, "Library namespace or class"))
+		// HIST_IDENT would refuse prefix* and templates
+		if (!ask_str(scope, HIST_SRCH, "Library namespace, class or prefix*"))
 			return false;
 		scope->trim2();
 		while (scope->ends_with(":"))
@@ -97,26 +99,32 @@ int idaapi on_remove(int, form_actions_t& fa) {
 } // namespace
 
 void show_settings() {
-	static const char FORM[] = "Classic settings\n"
-							   "\n"
-							   "%*\n"
-							   "Classes of these libraries are hidden:\n"
-							   "<:E1::40::>\n"
-							   "<#Add a namespace or a class#+:B2:0:::>"
-							   "<#Remove the selected one#-:B3:0:::>\n"
-							   "<Show library classes anyway:C4>5>\n"
-							   "\n";
+	static const char FORM[] =
+		"Classic settings\n"
+		"\n"
+		"%*\n"
+		"Classes of these libraries are hidden:\n"
+		"<:E1::40::>\n"
+		"<#Add a namespace, a class or a prefix such as _ck*#+:B2:0:::>"
+		"<#Remove the selected one#-:B3:0:::>\n"
+		"<Hide COM interfaces:C4>\n"
+		"<Show library classes anyway:C5>6>\n"
+		"\n";
 
 	settings_t s = load_settings();
 	scopes_chooser_t list(s.library_scopes);
 	sizevec_t selection;
 	selection.push_back(0);
-	ushort show = s.show_library;
+	constexpr ushort HIDE_COM = 1, SHOW_LIBRARY = 2;
+	ushort flags = 0;
+	if (s.hide_com) flags |= HIDE_COM;
+	if (s.show_library) flags |= SHOW_LIBRARY;
 
-	if (ask_form(FORM, &list, &list, &selection, on_add, on_remove, &show) !=
+	if (ask_form(FORM, &list, &list, &selection, on_add, on_remove, &flags) !=
 		ASKBTN_YES)
 		return;
-	s.show_library = show != 0;
+	s.hide_com = (flags & HIDE_COM) != 0;
+	s.show_library = (flags & SHOW_LIBRARY) != 0;
 	save_settings(s);
 	refresh_classes();
 }

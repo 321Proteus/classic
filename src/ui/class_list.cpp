@@ -1,7 +1,7 @@
 #include "class_list.hpp"
 #include "actions.hpp"
-#include "db/settings.hpp"
 #include "icon.hpp"
+#include "scan/library.hpp"
 #include "util/log.hpp"
 #include <algorithm>
 #include <kernwin.hpp>
@@ -20,8 +20,7 @@ constexpr bgcolor_t LIBRARY_COLOR = 0xFFFFCC;
 struct row_t {
 	qstrvec_t cells;
 	ea_t ea;
-	qstring cls; /**< Empty for a candidate */
-	bool library = false;
+	const class_t* cls = nullptr; /**< Null for a candidate */
 };
 
 qstring number(size_t n) {
@@ -59,7 +58,7 @@ row_t class_row(const class_t& c) {
 
 	row_t r;
 	r.ea = ea;
-	r.cls = c.name;
+	r.cls = &c;
 	for (const qstring& s :
 		{ name, bases, number(c.size), number(c.vtables.size()),
 			number(c.methods.size()), evidence_text(c.evidence), address(ea) })
@@ -81,12 +80,13 @@ row_t candidate_row(const vtable_t& vt) {
 /** @brief IDA deletes it when its window is closed */
 class class_chooser_t : public chooser_t {
 public:
-	explicit class_chooser_t(const class_list_t& list)
-		: chooser_t(CH_CAN_REFRESH, qnumber(WIDTHS), WIDTHS, HEADER, TITLE) {
+	explicit class_chooser_t(class_list_t list)
+		: chooser_t(CH_CAN_REFRESH, qnumber(WIDTHS), WIDTHS, HEADER, TITLE),
+		  list_(std::move(list)) {
 		icon = plugin_icon();
-		for (const class_t& c : list.classes)
+		for (const class_t& c : list_.classes)
 			rows_.push_back(class_row(c));
-		for (const vtable_t& vt : list.candidates)
+		for (const vtable_t& vt : list_.candidates)
 			rows_.push_back(candidate_row(vt));
 		filter();
 	}
@@ -96,7 +96,7 @@ public:
 	void idaapi get_row(qstrvec_t* cols, int*, chooser_item_attrs_t* attrs,
 		size_t n) const override {
 		*cols = row(n).cells;
-		if (row(n).library) attrs->color = LIBRARY_COLOR;
+		if (library_.count(row(n).cls) != 0) attrs->color = LIBRARY_COLOR;
 	}
 
 	ea_t idaapi get_ea(size_t n) const override { return row(n).ea; }
@@ -117,10 +117,16 @@ public:
 										  : it - shown_.begin());
 	}
 
-	/** @brief The class in the row @p n, empty for a candidate */
-	const qstring& get_class(size_t n) const { return row(n).cls; }
+	selected_class_t get_class(size_t n) const {
+		const class_t* c = row(n).cls;
+		if (c == nullptr) return {};
+		const auto it = library_.find(c);
+		return { c->name, it == library_.end() ? qstring() : it->second };
+	}
 
 private:
+	class_list_t list_;
+	library_t library_;
 	std::vector<row_t> rows_;
 	std::vector<size_t> shown_; /**< Indexes in rows_ */
 
@@ -128,10 +134,11 @@ private:
 
 	void filter() {
 		const settings_t s = load_settings();
+		library_ = find_library(list_, s);
 		shown_.clear();
 		for (size_t i = 0; i < rows_.size(); i++) {
-			rows_[i].library = is_library(s, rows_[i].cls);
-			if (s.show_library || !rows_[i].library) shown_.push_back(i);
+			if (s.show_library || library_.count(rows_[i].cls) == 0)
+				shown_.push_back(i);
 		}
 		if (const size_t hidden = rows_.size() - shown_.size(); hidden != 0)
 			cl_log("%u library classes hidden", unsigned(hidden));
@@ -140,22 +147,22 @@ private:
 
 } // namespace
 
-void show_classes(const class_list_t& list) {
+void show_classes(class_list_t list) {
 	close_chooser(TITLE); // choose() would only bring the old one up
-	(new class_chooser_t(list))->choose();
+	(new class_chooser_t(std::move(list)))->choose();
 	attach_class_actions(find_widget(TITLE));
 }
 
 void refresh_classes() { refresh_chooser(TITLE); }
 
-qstring selected_class(const action_ctx_base_t& ctx) {
+selected_class_t selected_class(const action_ctx_base_t& ctx) {
 	if (ctx.widget_title != TITLE || ctx.chooser == nullptr ||
 		ctx.chooser_selection.empty())
-		return qstring();
+		return {};
 
 	const auto* list = static_cast<const class_chooser_t*>(ctx.chooser);
 	const size_t n = ctx.chooser_selection[0];
-	return n < list->get_count() ? list->get_class(n) : qstring();
+	return n < list->get_count() ? list->get_class(n) : selected_class_t();
 }
 
 } // namespace classic

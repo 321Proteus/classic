@@ -10,12 +10,15 @@
 namespace classic {
 
 /** @brief Opens the list, or replaces the contents of the open one */
-void show_classes(const class_list_t& list);
+void show_classes(class_list_t list);
 
 /** @brief Applies changed settings to the list, if it is open */
 void refresh_classes();
 
-/** @brief The class selected in the list, or empty */
-qstring selected_class(const action_ctx_base_t& ctx);
+struct selected_class_t {
+	qstring name;	 /**< Empty if no class is selected */
+	qstring library; /**< Why it is a library class, or empty */
+};
+selected_class_t selected_class(const action_ctx_base_t& ctx);
 
 } // namespace classic

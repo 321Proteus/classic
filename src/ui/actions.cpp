@@ -32,15 +32,13 @@ struct show_library_t : public action_handler_t {
  * it */
 struct mark_library_t : public action_handler_t {
 	int idaapi activate(action_activation_ctx_t* ctx) override {
-		const qstring cls = selected_class(*ctx);
+		const qstring cls = selected_class(*ctx).name;
 		if (cls.empty()) return 0;
 
 		settings_t s = load_settings();
 		std::vector<qstring>& scopes = s.library_scopes;
-		if (is_library(s, cls)) {
-			auto has = [&](const qstring& scope) {
-				return is_in_scope(cls, scope);
-			};
+		if (is_listed(s, cls)) {
+			auto has = [&](const qstring& scope) { return covers(scope, cls); };
 			scopes.erase(std::remove_if(scopes.begin(), scopes.end(), has),
 				scopes.end());
 		} else
@@ -51,16 +49,29 @@ struct mark_library_t : public action_handler_t {
 	}
 
 	action_state_t idaapi update(action_update_ctx_t* ctx) override {
-		const qstring cls = selected_class(*ctx);
-		if (cls.empty()) return AST_DISABLE;
+		const selected_class_t cls = selected_class(*ctx);
+		if (cls.name.empty()) return AST_DISABLE;
 
-		const bool is_marked = is_library(load_settings(), cls);
+		const settings_t s = load_settings();
 		qstring label;
-		label.sprnt(
-			is_marked ? "Don't treat %s as a library" : "Treat %s as a library",
-			outer_scope(cls).c_str());
+		action_state_t state = AST_ENABLE;
+		if (is_listed(s, cls.name)) {
+			qstring listed;
+			for (const qstring& scope : s.library_scopes) {
+				if (!covers(scope, cls.name)) continue;
+
+				if (!listed.empty()) listed += ", ";
+				listed += scope;
+			}
+
+			label.sprnt("Don't treat %s as a library", listed.c_str());
+		} else if (!cls.library.empty()) { // not from the list: only say why
+			label.sprnt("Library class: %s", cls.library.c_str());
+			state = AST_DISABLE;
+		} else
+			label.sprnt("Treat %s as a library", outer_scope(cls.name).c_str());
 		update_action_label(MARK_LIBRARY, label.c_str());
-		return AST_ENABLE;
+		return state;
 	}
 };
 

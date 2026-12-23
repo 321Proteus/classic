@@ -29,10 +29,10 @@ public:
 			cl_log("IDA is still analyzing the file, some classes may be "
 				   "missing");
 
-		const classic::class_list_t list = classic::scan();
+		classic::class_list_t list = classic::scan();
 		if (arg == REPORT) classic::print_report(list);
 		else
-			classic::show_classes(list);
+			classic::show_classes(std::move(list));
 		return true;
 	}
 };

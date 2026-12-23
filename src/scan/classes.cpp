@@ -29,6 +29,14 @@ bool class_list_t::is_ambiguous(const qstring& name) const {
 	return it != by_name_.end() && it->second == nullptr;
 }
 
+const class_t* class_list_t::find_base(const base_t& base) const {
+	auto ti = by_typeinfo_.find(base.typeinfo);
+	if (ti != by_typeinfo_.end()) return ti->second;
+
+	auto it = by_name_.find(base.name);
+	return it == by_name_.end() ? nullptr : it->second;
+}
+
 class_t& class_list_t::add(ea_t typeinfo, const qstring& name) {
 	if (class_t* c = find(typeinfo)) return *c;
 	class_t& c = add_another(name);
