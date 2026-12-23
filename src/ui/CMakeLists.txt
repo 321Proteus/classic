@@ -1,8 +1,12 @@
 target_sources(classic PRIVATE
+    actions.cpp
+    actions.hpp
     class_list.cpp
     class_list.hpp
     icon.cpp
     icon.hpp
+    settings_form.cpp
+    settings_form.hpp
 )
 
 # assets/logo.svg as the string LOGO_SVG

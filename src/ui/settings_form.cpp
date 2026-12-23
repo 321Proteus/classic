@@ -1,0 +1,124 @@
+#include "settings_form.hpp"
+#include "class_list.hpp"
+#include "db/settings.hpp"
+#include <algorithm>
+#include <kernwin.hpp>
+
+namespace classic {
+
+namespace {
+
+constexpr int WIDTHS[] = { 40 };
+constexpr const char* HEADER[] = { "Namespace or class" };
+
+/** @brief The list of library scopes in the form */
+class scopes_chooser_t : public chooser_t {
+public:
+	explicit scopes_chooser_t(std::vector<qstring>& scopes)
+		: chooser_t(CH_KEEP | CH_CAN_INS | CH_CAN_DEL | CH_CAN_EDIT |
+						CH_NO_STATUS_BAR | CH_NO_FILTER,
+			  qnumber(WIDTHS), WIDTHS, HEADER, "Library namespaces"),
+		  scopes_(scopes) {
+		icon = -1;
+		popup_names[POPUP_INS] = "Add...";
+		popup_names[POPUP_DEL] = "Remove";
+		popup_names[POPUP_EDIT] = "Edit...";
+	}
+
+	size_t idaapi get_count() const override { return scopes_.size(); }
+
+	void idaapi get_row(
+		qstrvec_t* cols, int*, chooser_item_attrs_t*, size_t n) const override {
+		(*cols)[0] = scopes_[n];
+	}
+
+	cbret_t idaapi ins(ssize_t) override {
+		qstring scope;
+		if (!ask(&scope)) return cbret_t();
+		scopes_.push_back(scope);
+		return cbret_t(scopes_.size() - 1);
+	}
+
+	cbret_t idaapi del(size_t n) override {
+		scopes_.erase(scopes_.begin() + n);
+		if (scopes_.empty()) return cbret_t(NO_SELECTION);
+		return cbret_t(std::min(n, scopes_.size() - 1));
+	}
+
+	cbret_t idaapi edit(size_t n) override {
+		qstring scope = scopes_[n];
+		if (!ask(&scope)) return cbret_t();
+		scopes_[n] = scope;
+		return cbret_t(n);
+	}
+
+	cbret_t idaapi enter(size_t n) override { return edit(n); }
+
+private:
+	std::vector<qstring>& scopes_;
+
+	/** @return false if there is nothing to change */
+	bool ask(qstring* scope) const {
+		if (!ask_str(scope, HIST_IDENT, "Library namespace or class"))
+			return false;
+		scope->trim2();
+		while (scope->ends_with(":"))
+			scope->remove_last();
+		return !scope->empty() && std::find(scopes_.begin(), scopes_.end(),
+									  *scope) == scopes_.end();
+	}
+};
+
+constexpr int LIST_FIELD = 1;
+
+void update_list(form_actions_t& fa, const chooser_t::cbret_t& result) {
+	if (result.changed == chooser_base_t::NOTHING_CHANGED) return;
+	fa.refresh_field(LIST_FIELD);
+	sizevec_t selection;
+	if (result.idx >= 0) selection.push_back(result.idx);
+	fa.set_chooser_value(LIST_FIELD, &selection);
+}
+
+int idaapi on_add(int, form_actions_t& fa) {
+	auto* list = static_cast<scopes_chooser_t*>(fa.get_ud());
+	update_list(fa, list->ins(chooser_base_t::NO_SELECTION));
+	return 0;
+}
+
+int idaapi on_remove(int, form_actions_t& fa) {
+	auto* list = static_cast<scopes_chooser_t*>(fa.get_ud());
+	sizevec_t selection;
+	if (fa.get_chooser_value(LIST_FIELD, &selection) && !selection.empty() &&
+		selection[0] < list->get_count())
+		update_list(fa, list->del(selection[0]));
+	return 0;
+}
+
+} // namespace
+
+void show_settings() {
+	static const char FORM[] = "Classic settings\n"
+							   "\n"
+							   "%*\n"
+							   "Classes of these libraries are hidden:\n"
+							   "<:E1::40::>\n"
+							   "<#Add a namespace or a class#+:B2:0:::>"
+							   "<#Remove the selected one#-:B3:0:::>\n"
+							   "<Show library classes anyway:C4>5>\n"
+							   "\n";
+
+	settings_t s = load_settings();
+	scopes_chooser_t list(s.library_scopes);
+	sizevec_t selection;
+	selection.push_back(0);
+	ushort show = s.show_library;
+
+	if (ask_form(FORM, &list, &list, &selection, on_add, on_remove, &show) !=
+		ASKBTN_YES)
+		return;
+	s.show_library = show != 0;
+	save_settings(s);
+	refresh_classes();
+}
+
+} // namespace classic

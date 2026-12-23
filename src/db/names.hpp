@@ -20,6 +20,12 @@ qstring demangle(const qstring& mangled, int32* type = nullptr);
  */
 bool split_scope(const qstring& name, qstring* scope, qstring* member);
 
+/**
+ * @brief Whether @p name is @p scope or in it. What is local to a function,
+ * `a::f(int)'::`1'::B, is in the scopes of the function
+ */
+bool is_in_scope(const qstring& name, const qstring& scope);
+
 /** @brief The name constructors of @p cls have: `B` of `a::B<c::D>` */
 qstring ctor_name(const qstring& cls);
 

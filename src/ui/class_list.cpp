@@ -1,5 +1,10 @@
 #include "class_list.hpp"
+#include "actions.hpp"
+#include "db/names.hpp"
+#include "db/settings.hpp"
 #include "icon.hpp"
+#include "util/log.hpp"
+#include <algorithm>
 #include <kernwin.hpp>
 
 namespace classic {
@@ -15,6 +20,7 @@ constexpr const char* HEADER[] = { "Class", "Bases", "Size", "Vtables",
 struct row_t {
 	qstrvec_t cells;
 	ea_t ea;
+	qstring cls; /**< Empty for a candidate */
 };
 
 qstring number(size_t n) {
@@ -52,6 +58,7 @@ row_t class_row(const class_t& c) {
 
 	row_t r;
 	r.ea = ea;
+	r.cls = c.name;
 	for (const qstring& s :
 		{ name, bases, number(c.size), number(c.vtables.size()),
 			number(c.methods.size()), evidence_text(c.evidence), address(ea) })
@@ -80,24 +87,55 @@ public:
 			rows_.push_back(class_row(c));
 		for (const vtable_t& vt : list.candidates)
 			rows_.push_back(candidate_row(vt));
+		filter();
 	}
 
-	size_t idaapi get_count() const override { return rows_.size(); }
+	size_t idaapi get_count() const override { return shown_.size(); }
 
 	void idaapi get_row(
 		qstrvec_t* cols, int*, chooser_item_attrs_t*, size_t n) const override {
-		*cols = rows_[n].cells;
+		*cols = row(n).cells;
 	}
 
-	ea_t idaapi get_ea(size_t n) const override { return rows_[n].ea; }
+	ea_t idaapi get_ea(size_t n) const override { return row(n).ea; }
 
 	cbret_t idaapi enter(size_t n) override {
-		if (rows_[n].ea != BADADDR) jumpto(rows_[n].ea);
+		if (row(n).ea != BADADDR) jumpto(row(n).ea);
 		return cbret_t();
+	}
+
+	cbret_t idaapi refresh(ssize_t n) override {
+		const size_t selected =
+			n >= 0 && size_t(n) < shown_.size() ? shown_[n] : 0;
+		filter();
+		// the same class, or the next one if it is hidden now
+		const auto it =
+			std::lower_bound(shown_.begin(), shown_.end(), selected);
+		return cbret_t(it == shown_.end() ? ssize_t(shown_.size()) - 1
+										  : it - shown_.begin());
 	}
 
 private:
 	std::vector<row_t> rows_;
+	std::vector<size_t> shown_; /**< Indexes in rows_ */
+
+	const row_t& row(size_t n) const { return rows_[shown_[n]]; }
+
+	void filter() {
+		const settings_t s = load_settings();
+		auto is_library = [&](const row_t& r) {
+			return std::any_of(s.library_scopes.begin(), s.library_scopes.end(),
+				[&](const qstring& scope) {
+					return is_in_scope(r.cls, scope);
+				});
+		};
+
+		shown_.clear();
+		for (size_t i = 0; i < rows_.size(); i++)
+			if (s.show_library || !is_library(rows_[i])) shown_.push_back(i);
+		if (const size_t hidden = rows_.size() - shown_.size(); hidden != 0)
+			cl_log("%u library classes hidden", unsigned(hidden));
+	}
 };
 
 } // namespace
@@ -105,6 +143,9 @@ private:
 void show_classes(const class_list_t& list) {
 	close_chooser(TITLE); // choose() would only bring the old one up
 	(new class_chooser_t(list))->choose();
+	attach_class_actions(find_widget(TITLE));
 }
+
+void refresh_classes() { refresh_chooser(TITLE); }
 
 } // namespace classic

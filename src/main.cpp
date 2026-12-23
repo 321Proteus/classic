@@ -1,5 +1,6 @@
 #include "util/log.hpp"
 #include "scan/scan.hpp"
+#include "ui/actions.hpp"
 #include "ui/class_list.hpp"
 #include <auto.hpp>
 #include <ida.hpp>
@@ -14,7 +15,11 @@ namespace {
  */
 class classic_plugin_t : public plugmod_t {
 public:
-	classic_plugin_t() { cl_log("plugin initialized"); }
+	classic_plugin_t() {
+		classic::register_actions(this);
+		cl_log("plugin initialized");
+	}
+	~classic_plugin_t() override { classic::unregister_actions(); }
 
 	/** @param arg REPORT to print the classes instead of showing them */
 	bool idaapi run(size_t arg) override {

@@ -82,6 +82,16 @@ bool split_scope(const qstring& name, qstring* scope, qstring* member) {
 	return true;
 }
 
+bool is_in_scope(const qstring& name, const qstring& scope) {
+	const char* n = name.c_str() + strspn(name.c_str(), "`");
+	const char* s = scope.c_str() + strspn(scope.c_str(), "`");
+	const size_t len = strlen(s);
+	if (len == 0 || strncmp(n, s, len) != 0) return false;
+
+	n += len;
+	return *n == '\0' || *n == '<' || strncmp(n, "::", 2) == 0;
+}
+
 qstring ctor_name(const qstring& cls) {
 	qstring scope, name;
 	if (!split_scope(cls, &scope, &name)) name = cls;

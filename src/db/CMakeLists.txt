@@ -5,4 +5,6 @@ target_sources(classic PRIVATE
     pointers.hpp
     read.hpp
     segments.hpp
+    settings.cpp
+    settings.hpp
 )
