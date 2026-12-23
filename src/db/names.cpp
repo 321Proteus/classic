@@ -5,9 +5,46 @@
 
 namespace classic {
 
+namespace {
+
+/** @brief Removes the argument list at the end of @p name */
+void cut_args(qstring& name) {
+	if (name.empty() || name.last() != ')') return;
+
+	int depth = 0;
+	for (size_t i = name.length(); i-- > 0;) {
+		if (name[i] == ')') depth++;
+		else if (name[i] == '(' && --depth == 0) {
+			name.resize(i);
+			return;
+		}
+	}
+}
+
+/**
+ * MNG_NODEFINIT garbles MSVC names with a function in them, such as those of
+ * lambdas, or fails. This is everything it hides, except for the arguments
+ */
+constexpr uint32 MSVC_FLAGS =
+	MNG_SHORT_FORM & ~(MNG_SHORT_U | MNG_IGN_JMP | MNG_MOVE_JMP);
+
+} // namespace
+
 qstring demangle(const qstring& mangled) {
+	const bool msvc = !mangled.empty() && mangled[0] == '?';
+	qstring in = mangled;
+	// IDA can't read functions that return `auto`. Make it a class name: the
+	// return type isn't shown anyway
+	if (msvc && in.find("?A?<") != qstring::npos) in.replace("?A?", "?AV");
+
 	qstring out;
-	if (demangle_name(&out, mangled.c_str(), MNG_NODEFINIT) <= 0) out.clear();
+	const uint32 flags = msvc ? MSVC_FLAGS : MNG_NODEFINIT;
+	if (demangle_name(&out, in.c_str(), flags) <= 0) return qstring();
+
+	if (msvc) {
+		cut_args(out);
+		out.replace(",>", ">"); // an empty parameter pack
+	}
 	return out;
 }
 
@@ -15,9 +52,16 @@ bool split_scope(const qstring& name, qstring* scope, qstring* member) {
 	const char* s = name.c_str();
 	size_t split = 0;
 	int depth = 0;
+	int quotes = 0; // MSVC: `a::f(int)'::`1'::B is local to a::f
 
 	for (size_t i = 0; s[i] != '\0'; i++) {
-		if (s[i] == '<') depth++;
+		if (s[i] == '`') quotes++;
+		else if (s[i] == '\'')
+			quotes--;
+		else if (quotes > 0)
+			continue;
+		else if (s[i] == '<')
+			depth++;
 		else if (s[i] == '>')
 			depth--;
 		else if (depth == 0 && s[i] == ':' && s[i + 1] == ':') {

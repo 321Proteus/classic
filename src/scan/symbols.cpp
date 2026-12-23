@@ -47,7 +47,18 @@ void mark_construction_vtables(class_list_t& out, qstring name, ea_t ea) {
 			if (v.ea == vt.ea) v.kind = vtable_kind_t::CONSTRUCTION;
 }
 
-void add_msvc_vtable(class_list_t& out, const qstring& name, ea_t ea) {
+/** @brief Classes by the addresses of their vtables */
+using owners_t = std::map<ea_t, class_t*>;
+
+void add_msvc_vtable(
+	class_list_t& out, const owners_t& owners, const qstring& name, ea_t ea) {
+	// IDA names vtables from the RTTI, but changes some characters: the class
+	// is `<lambda_1>` and the symbol says `_lambda_1_`
+	if (auto it = owners.find(ea); it != owners.end()) {
+		it->second->evidence |= EV_SYMBOL;
+		return;
+	}
+
 	vtable_t vt;
 	vt.ea = ea;
 	vt.slots = count_slots(ea);
@@ -89,10 +100,15 @@ void add_method(class_list_t& out, const qstring& name, ea_t ea) {
 
 void scan_symbols(class_list_t& out) {
 	std::vector<std::pair<qstring, ea_t>> functions;
+	owners_t owners;
+	for (class_t& c : out.classes)
+		for (const vtable_t& vt : c.vtables)
+			owners.emplace(vt.ea, &c);
 
 	for (size_t i = 0, n = get_nlist_size(); i < n; i++) {
 		const char* mangled = get_nlist_name(i);
 		if (mangled == nullptr || !is_mangled(mangled)) continue;
+
 		const ea_t ea = get_nlist_ea(i);
 		qstring name = demangle(mangled);
 		if (name.empty()) continue;
@@ -101,16 +117,21 @@ void scan_symbols(class_list_t& out) {
 		if (f != nullptr && f->start_ea == ea) {
 			if (name.find("thunk to'") == qstring::npos)
 				functions.emplace_back(name, ea);
+
 		} else if (qstring(mangled).ends_with("_ptr")) {
 			continue; // IDA's name for a GOT entry
+
 		} else if (cut_prefix(name, "`vtable for'")) {
 			add_itanium_vtables(out, name, ea);
+
 		} else if (cut_prefix(name, "`construction vtable for'")) {
 			mark_construction_vtables(out, name, ea);
+
 		} else if (const size_t at = name.find("::`vftable'");
 			at != qstring::npos) {
 			name.resize(at);
-			add_msvc_vtable(out, name, ea);
+			cut_prefix(name, "const ");
+			add_msvc_vtable(out, owners, name, ea);
 		}
 	}
 
