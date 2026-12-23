@@ -24,6 +24,8 @@ bool split_scope(const qstring& name, qstring* scope, qstring* member) {
 			split = i + 2;
 			i++;
 		}
+		// the rest may have an unpaired bracket: operator<, operator->
+		if (strncmp(&s[split], "operator", 8) == 0) break;
 	}
 
 	if (split < 3) return false;
