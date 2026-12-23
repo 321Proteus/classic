@@ -1,4 +1,6 @@
 #include "settings.hpp"
+#include "names.hpp"
+#include <algorithm>
 #include <netnode.hpp>
 
 namespace classic {
@@ -11,6 +13,12 @@ constexpr uchar SCOPES = 'S';		  // blob, each name ends with a newline
 constexpr char HEADER[] = "scopes\n"; // so that an empty list is saved too
 
 } // namespace
+
+bool is_library(const settings_t& settings, const qstring& cls) {
+	auto has = [&](const qstring& scope) { return is_in_scope(cls, scope); };
+	return std::any_of(
+		settings.library_scopes.begin(), settings.library_scopes.end(), has);
+}
 
 settings_t load_settings() {
 	settings_t s;

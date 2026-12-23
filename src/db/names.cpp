@@ -89,7 +89,15 @@ bool is_in_scope(const qstring& name, const qstring& scope) {
 	if (len == 0 || strncmp(n, s, len) != 0) return false;
 
 	n += len;
-	return *n == '\0' || *n == '<' || strncmp(n, "::", 2) == 0;
+	return *n == '\0' || *n == '<' || *n == '(' || strncmp(n, "::", 2) == 0;
+}
+
+qstring outer_scope(const qstring& name) {
+	const char* n = name.c_str() + strspn(name.c_str(), "`");
+	const size_t len = strcspn(n, ":<('");
+	if (len == 0 || n[len] == '\'') return name;
+
+	return qstring(n, len);
 }
 
 qstring ctor_name(const qstring& cls) {

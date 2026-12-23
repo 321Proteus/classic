@@ -16,6 +16,9 @@ struct settings_t {
 	bool show_library = false; /**< Library classes in the class list too */
 };
 
+/** @brief Whether @p cls is in one of the library scopes */
+bool is_library(const settings_t& settings, const qstring& cls);
+
 settings_t load_settings();
 void save_settings(const settings_t& settings);
 

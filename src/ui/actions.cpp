@@ -1,13 +1,16 @@
 #include "actions.hpp"
 #include "class_list.hpp"
+#include "db/names.hpp"
 #include "db/settings.hpp"
 #include "settings_form.hpp"
+#include <algorithm>
 
 namespace classic {
 
 namespace {
 
 constexpr char SHOW_LIBRARY[] = "classic:show_library";
+constexpr char MARK_LIBRARY[] = "classic:mark_library";
 constexpr char SETTINGS[] = "classic:settings";
 
 struct show_library_t : public action_handler_t {
@@ -25,6 +28,42 @@ struct show_library_t : public action_handler_t {
 	}
 };
 
+/** @brief Adds the namespace of the selected class to the libraries, or removes
+ * it */
+struct mark_library_t : public action_handler_t {
+	int idaapi activate(action_activation_ctx_t* ctx) override {
+		const qstring cls = selected_class(*ctx);
+		if (cls.empty()) return 0;
+
+		settings_t s = load_settings();
+		std::vector<qstring>& scopes = s.library_scopes;
+		if (is_library(s, cls)) {
+			auto has = [&](const qstring& scope) {
+				return is_in_scope(cls, scope);
+			};
+			scopes.erase(std::remove_if(scopes.begin(), scopes.end(), has),
+				scopes.end());
+		} else
+			scopes.push_back(outer_scope(cls));
+		save_settings(s);
+		refresh_classes();
+		return 1;
+	}
+
+	action_state_t idaapi update(action_update_ctx_t* ctx) override {
+		const qstring cls = selected_class(*ctx);
+		if (cls.empty()) return AST_DISABLE;
+
+		const bool is_marked = is_library(load_settings(), cls);
+		qstring label;
+		label.sprnt(
+			is_marked ? "Don't treat %s as a library" : "Treat %s as a library",
+			outer_scope(cls).c_str());
+		update_action_label(MARK_LIBRARY, label.c_str());
+		return AST_ENABLE;
+	}
+};
+
 struct settings_action_t : public action_handler_t {
 	int idaapi activate(action_activation_ctx_t*) override {
 		show_settings();
@@ -37,6 +76,7 @@ struct settings_action_t : public action_handler_t {
 };
 
 show_library_t show_library;
+mark_library_t mark_library;
 settings_action_t settings_action;
 
 } // namespace
@@ -46,16 +86,20 @@ void register_actions(plugmod_t* owner) {
 		"Show library classes", &show_library, owner, nullptr, nullptr, -1);
 	show.flags |= ADF_CHECKABLE;
 	register_action(show);
+	register_action(ACTION_DESC_LITERAL_PLUGMOD(MARK_LIBRARY,
+		"Treat as a library", &mark_library, owner, nullptr, nullptr, -1));
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(SETTINGS, "Settings...",
 		&settings_action, owner, nullptr, nullptr, -1));
 }
 
 void unregister_actions() {
 	unregister_action(SHOW_LIBRARY);
+	unregister_action(MARK_LIBRARY);
 	unregister_action(SETTINGS);
 }
 
 void attach_class_actions(TWidget* widget) {
+	attach_action_to_popup(widget, nullptr, MARK_LIBRARY);
 	attach_action_to_popup(widget, nullptr, SHOW_LIBRARY);
 	attach_action_to_popup(widget, nullptr, SETTINGS);
 }

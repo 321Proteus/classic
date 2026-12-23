@@ -1,6 +1,5 @@
 #include "class_list.hpp"
 #include "actions.hpp"
-#include "db/names.hpp"
 #include "db/settings.hpp"
 #include "icon.hpp"
 #include "util/log.hpp"
@@ -115,6 +114,9 @@ public:
 										  : it - shown_.begin());
 	}
 
+	/** @brief The class in the row @p n, empty for a candidate */
+	const qstring& get_class(size_t n) const { return row(n).cls; }
+
 private:
 	std::vector<row_t> rows_;
 	std::vector<size_t> shown_; /**< Indexes in rows_ */
@@ -123,16 +125,10 @@ private:
 
 	void filter() {
 		const settings_t s = load_settings();
-		auto is_library = [&](const row_t& r) {
-			return std::any_of(s.library_scopes.begin(), s.library_scopes.end(),
-				[&](const qstring& scope) {
-					return is_in_scope(r.cls, scope);
-				});
-		};
-
 		shown_.clear();
 		for (size_t i = 0; i < rows_.size(); i++)
-			if (s.show_library || !is_library(rows_[i])) shown_.push_back(i);
+			if (s.show_library || !is_library(s, rows_[i].cls))
+				shown_.push_back(i);
 		if (const size_t hidden = rows_.size() - shown_.size(); hidden != 0)
 			cl_log("%u library classes hidden", unsigned(hidden));
 	}
@@ -147,5 +143,15 @@ void show_classes(const class_list_t& list) {
 }
 
 void refresh_classes() { refresh_chooser(TITLE); }
+
+qstring selected_class(const action_ctx_base_t& ctx) {
+	if (ctx.widget_title != TITLE || ctx.chooser == nullptr ||
+		ctx.chooser_selection.empty())
+		return qstring();
+
+	const auto* list = static_cast<const class_chooser_t*>(ctx.chooser);
+	const size_t n = ctx.chooser_selection[0];
+	return n < list->get_count() ? list->get_class(n) : qstring();
+}
 
 } // namespace classic

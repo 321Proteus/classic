@@ -5,6 +5,7 @@
  * @brief The window with the classes found
  */
 #include "scan/classes.hpp"
+#include <kernwin.hpp>
 
 namespace classic {
 
@@ -13,5 +14,8 @@ void show_classes(const class_list_t& list);
 
 /** @brief Applies changed settings to the list, if it is open */
 void refresh_classes();
+
+/** @brief The class selected in the list, or empty */
+qstring selected_class(const action_ctx_base_t& ctx);
 
 } // namespace classic
