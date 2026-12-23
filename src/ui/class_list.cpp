@@ -15,11 +15,13 @@ constexpr int WIDTHS[] = { 40, 40, CHCOL_DEC | 7, CHCOL_DEC | 7, CHCOL_DEC | 7,
 	14, CHCOL_EA | 16 };
 constexpr const char* HEADER[] = { "Class", "Bases", "Size", "Vtables",
 	"Methods", "Known from", "Address" };
+constexpr bgcolor_t LIBRARY_COLOR = 0xFFFFCC;
 
 struct row_t {
 	qstrvec_t cells;
 	ea_t ea;
 	qstring cls; /**< Empty for a candidate */
+	bool library = false;
 };
 
 qstring number(size_t n) {
@@ -91,9 +93,10 @@ public:
 
 	size_t idaapi get_count() const override { return shown_.size(); }
 
-	void idaapi get_row(
-		qstrvec_t* cols, int*, chooser_item_attrs_t*, size_t n) const override {
+	void idaapi get_row(qstrvec_t* cols, int*, chooser_item_attrs_t* attrs,
+		size_t n) const override {
 		*cols = row(n).cells;
+		if (row(n).library) attrs->color = LIBRARY_COLOR;
 	}
 
 	ea_t idaapi get_ea(size_t n) const override { return row(n).ea; }
@@ -126,9 +129,10 @@ private:
 	void filter() {
 		const settings_t s = load_settings();
 		shown_.clear();
-		for (size_t i = 0; i < rows_.size(); i++)
-			if (s.show_library || !is_library(s, rows_[i].cls))
-				shown_.push_back(i);
+		for (size_t i = 0; i < rows_.size(); i++) {
+			rows_[i].library = is_library(s, rows_[i].cls);
+			if (s.show_library || !rows_[i].library) shown_.push_back(i);
+		}
 		if (const size_t hidden = rows_.size() - shown_.size(); hidden != 0)
 			cl_log("%u library classes hidden", unsigned(hidden));
 	}
