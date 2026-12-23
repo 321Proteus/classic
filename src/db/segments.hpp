@@ -5,6 +5,7 @@
  * @brief What kind of segment an address is in
  */
 #include <pro.h>
+#include <funcs.hpp>
 #include <idp.hpp>
 #include <segment.hpp>
 #include "read.hpp"
@@ -57,6 +58,19 @@ inline bool is_data_seg(const segment_t* s) {
 inline bool is_extern(ea_t ea) {
 	const segment_t* s = getseg(ea);
 	return s != nullptr && s->type == SEG_XTRN;
+}
+
+/** @brief Whether the function @p f only jumps to an imported one */
+inline bool is_import_thunk(func_t* f) {
+	if ((f->flags & FUNC_THUNK) == 0) return false;
+	ea_t ptr;
+#if IDA_SDK_VERSION >= 940
+	func_entry_info_t fi;
+	if (!get_func_entry_info(&fi, f->start_ea)) return false;
+	return is_extern(calc_thunk_function_target(&fi, &ptr));
+#else
+	return is_extern(calc_thunk_func_target(f, &ptr));
+#endif
 }
 
 /** @brief Whether @p ea can be what a vtable slot points to */

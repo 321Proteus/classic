@@ -24,21 +24,29 @@ class_t* class_list_t::find(const qstring& name) {
 	return it == by_name_.end() ? nullptr : it->second;
 }
 
+bool class_list_t::is_ambiguous(const qstring& name) const {
+	auto it = by_name_.find(name);
+	return it != by_name_.end() && it->second == nullptr;
+}
+
 class_t& class_list_t::add(ea_t typeinfo, const qstring& name) {
 	if (class_t* c = find(typeinfo)) return *c;
-	class_t& c = classes.emplace_back();
-	c.name = name;
+	class_t& c = add_another(name);
 	c.typeinfo = typeinfo;
 	by_typeinfo_[typeinfo] = &c;
-	by_name_.emplace(name, &c); // may be taken: anonymous namespaces
 	return c;
 }
 
 class_t& class_list_t::add(const qstring& name) {
 	if (class_t* c = find(name)) return *c;
+	return add_another(name);
+}
+
+class_t& class_list_t::add_another(const qstring& name) {
 	class_t& c = classes.emplace_back();
 	c.name = name;
-	by_name_[name] = &c;
+	const auto [it, is_new] = by_name_.emplace(name, &c);
+	if (!is_new) it->second = nullptr;
 	return c;
 }
 
@@ -51,6 +59,7 @@ qstring evidence_text(uint32 evidence) {
 		{ EV_SYMBOL, "symbol" },
 		{ EV_THROW, "throw" },
 		{ EV_TYPE, "type" },
+		{ EV_LIBRARY, "library" },
 	};
 
 	qstring out;

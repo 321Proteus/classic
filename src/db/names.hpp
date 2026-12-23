@@ -8,8 +8,11 @@
 
 namespace classic {
 
-/** @brief Demangles @p mangled without arguments and return type, or empty */
-qstring demangle(const qstring& mangled);
+/**
+ * @brief Demangles @p mangled without arguments and return type, or empty
+ * @param type what it is: the bits of demangle.hpp, such as `MT_CONSTR`
+ */
+qstring demangle(const qstring& mangled, int32* type = nullptr);
 
 /**
  * @brief Splits `a::B<c::D>::e` into `a::B<c::D>` and `e`

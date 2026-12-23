@@ -30,7 +30,7 @@ constexpr uint32 MSVC_FLAGS =
 
 } // namespace
 
-qstring demangle(const qstring& mangled) {
+qstring demangle(const qstring& mangled, int32* type) {
 	const bool msvc = !mangled.empty() && mangled[0] == '?';
 	qstring in = mangled;
 	// IDA can't read functions that return `auto`. Make it a class name: the
@@ -39,7 +39,9 @@ qstring demangle(const qstring& mangled) {
 
 	qstring out;
 	const uint32 flags = msvc ? MSVC_FLAGS : MNG_NODEFINIT;
-	if (demangle_name(&out, in.c_str(), flags) <= 0) return qstring();
+	const int32 code = demangle_name(&out, in.c_str(), flags);
+	if (code <= 0) return qstring();
+	if (type != nullptr) *type = code;
 
 	if (msvc) {
 		cut_args(out);

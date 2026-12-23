@@ -44,14 +44,18 @@ struct method_t {
 	ea_t ea = BADADDR;
 	qstring name; /**< Without the class */
 	method_kind_t kind = method_kind_t::METHOD;
+	/** Other classes have it too: the linker merges functions with the same
+	 * code */
+	bool shared = false;
 };
 
 /** @brief Where a class is known from, a set of flags */
 enum evidence_t : uint32 {
 	EV_RTTI = 1,
-	EV_SYMBOL = 2, /**< A name in the database */
-	EV_THROW = 4,  /**< MSVC throw information */
-	EV_TYPE = 8,   /**< A local type, such as from debug information */
+	EV_SYMBOL = 2,	 /**< A name in the database */
+	EV_THROW = 4,	 /**< MSVC throw information */
+	EV_TYPE = 8,	 /**< A type that fits what the binary says */
+	EV_LIBRARY = 16, /**< A function IDA recognized as a library one */
 };
 
 struct class_t {
@@ -80,13 +84,18 @@ public:
 	class_t& add(ea_t typeinfo, const qstring& name);
 	/** @brief Finds a class by name, or adds it */
 	class_t& add(const qstring& name);
+	/** @brief Adds a class even if there is one with this name */
+	class_t& add_another(const qstring& name);
 
 	class_t* find(ea_t typeinfo);
+	/** @brief Null too if several classes have the name, such as those in the
+	 * anonymous namespaces of different files */
 	class_t* find(const qstring& name);
+	bool is_ambiguous(const qstring& name) const;
 
 private:
 	std::map<ea_t, class_t*> by_typeinfo_;
-	std::map<qstring, class_t*> by_name_;
+	std::map<qstring, class_t*> by_name_; /**< Null if ambiguous */
 };
 
 /** @brief `RTTI, symbol` */
