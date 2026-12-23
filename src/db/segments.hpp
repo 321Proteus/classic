@@ -65,6 +65,8 @@ inline bool is_func_target(ea_t ea) {
 	const segment_t* s = getseg(ea);
 	if (s == nullptr) return false;
 
+	if (s->type == SEG_XTRN) return true; // an imported method
+
 	return !is_data_seg(s) && is_loaded(ea);
 }
 
