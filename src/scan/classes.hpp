@@ -1,0 +1,95 @@
+#pragma once
+
+/**
+ * @file classes.hpp
+ * @brief classes, their bases, vtables and methods found by a scan
+ */
+#include <pro.h>
+#include <deque>
+#include <map>
+#include <vector>
+
+namespace classic {
+
+/** @brief An offset that isn't stored in the binary */
+constexpr sval_t UNKNOWN_OFFSET = sval_t(uval_t(1) << (sizeof(uval_t) * 8 - 1));
+
+/** @brief A direct base */
+struct base_t {
+	qstring name;
+	ea_t typeinfo = BADADDR;
+	sval_t offset = 0; /**< In the derived object, or UNKNOWN_OFFSET */
+	bool is_virtual = false;
+};
+
+enum class vtable_kind_t {
+	OWN,
+	/** Used only while an object of a derived class is being built */
+	CONSTRUCTION,
+	/** One of several for the same subobject: only one is the class's own, the
+	 * others are construction vtables */
+	AMBIGUOUS,
+};
+
+struct vtable_t {
+	ea_t ea = BADADDR; /**< Address point: what objects point to */
+	sval_t offset = 0; /**< Offset of the subobject it is for */
+	size_t slots = 0;
+	vtable_kind_t kind = vtable_kind_t::OWN;
+};
+
+enum class method_kind_t { METHOD, CTOR, DTOR };
+
+struct method_t {
+	ea_t ea = BADADDR;
+	qstring name; /**< Without the class */
+	method_kind_t kind = method_kind_t::METHOD;
+};
+
+/** @brief Where a class is known from, a set of flags */
+enum evidence_t : uint32 {
+	EV_RTTI = 1,
+	EV_SYMBOL = 2, /**< A name in the database */
+	EV_THROW = 4,  /**< MSVC throw information */
+	EV_TYPE = 8,   /**< A local type, such as from debug information */
+};
+
+struct class_t {
+	qstring name;
+	ea_t typeinfo = BADADDR; /**< Itanium typeinfo or MSVC type descriptor */
+	uint32 evidence = 0;
+	bool imported = false; /**< Defined in another library */
+	asize_t size = 0;	   /**< Of an object, 0 if unknown */
+	std::vector<base_t> bases;
+	std::vector<vtable_t> vtables;
+	std::vector<method_t> methods;
+
+	/** @brief Adds a vtable unless it is already known */
+	void add_vtable(const vtable_t& vt);
+	/** @brief The vtable of the whole object, null if unknown or ambiguous */
+	const vtable_t* primary_vtable() const;
+};
+
+/** @brief The result of a scan */
+class class_list_t {
+public:
+	std::deque<class_t> classes;	  /**< Adding one keeps references valid */
+	std::vector<vtable_t> candidates; /**< Look like vtables, no class known */
+
+	/** @brief Finds the class with this typeinfo, or adds it */
+	class_t& add(ea_t typeinfo, const qstring& name);
+	/** @brief Finds a class by name, or adds it */
+	class_t& add(const qstring& name);
+
+	class_t* find(ea_t typeinfo);
+	class_t* find(const qstring& name);
+
+private:
+	std::map<ea_t, class_t*> by_typeinfo_;
+	std::map<qstring, class_t*> by_name_;
+};
+
+/** @brief `RTTI, symbol` */
+qstring evidence_text(uint32 evidence);
+
+} // namespace classic

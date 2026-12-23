@@ -1,4 +1,7 @@
-#include "log.hpp"
+#include "util/log.hpp"
+#include "scan/scan.hpp"
+#include "ui/class_list.hpp"
+#include <auto.hpp>
 #include <ida.hpp>
 #include <idp.hpp>
 #include <loader.hpp>
@@ -13,9 +16,18 @@ class classic_plugin_t : public plugmod_t {
 public:
 	classic_plugin_t() { cl_log("plugin initialized"); }
 
-	bool idaapi run(size_t) override {
-		cl_log("%d-bit database, image base %a", inf_is_64bit() ? 64 : 32,
-			get_imagebase());
+	/** @param arg REPORT to print the classes instead of showing them */
+	bool idaapi run(size_t arg) override {
+		constexpr size_t REPORT = 1;
+
+		if (!auto_is_ok())
+			cl_log("IDA is still analyzing the file, some classes may be "
+				   "missing");
+
+		const classic::class_list_t list = classic::scan();
+		if (arg == REPORT) classic::print_report(list);
+		else
+			classic::show_classes(list);
 		return true;
 	}
 };

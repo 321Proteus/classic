@@ -1,0 +1,71 @@
+#pragma once
+
+/**
+ * @file segments.hpp
+ * @brief What kind of segment an address is in
+ */
+#include <pro.h>
+#include <idp.hpp>
+#include <segment.hpp>
+#include "read.hpp"
+
+namespace classic {
+
+/**
+ * @brief Whether @p s is a table of pointers for the loader: the ELF and Mach-O
+ * GOT, and the functions to run at start and exit
+ */
+inline bool is_loader_table(const segment_t* s) {
+	static const char* const SECTIONS[] = {
+		".got",
+		".got.plt",
+		".init_array",
+		".fini_array",
+		"__got",
+		"__auth_got",
+		"__la_symbol_ptr",
+		"__nl_symbol_ptr",
+		"__mod_init_func",
+		"__mod_term_func",
+	};
+
+	qstring name;
+	get_segm_name(&name, s);
+	for (const char* n : SECTIONS)
+		if (name == n) return true;
+
+	return false;
+}
+
+/**
+ * @brief Whether @p s holds initialized data: constants, vtables, RTTI
+ *
+ * Mach-O `__TEXT` data sections are executable too, so permissions only
+ * decide when the segment type says nothing
+ */
+inline bool is_data_seg(const segment_t* s) {
+	if (s == nullptr) return false;
+	switch (s->type) {
+	case SEG_CODE:
+	case SEG_XTRN:
+	case SEG_BSS:  return false;
+	case SEG_NORM: return (s->perm & SEGPERM_EXEC) == 0;
+	default:	   return true;
+	}
+}
+
+inline bool is_extern(ea_t ea) {
+	const segment_t* s = getseg(ea);
+	return s != nullptr && s->type == SEG_XTRN;
+}
+
+/** @brief Whether @p ea can be what a vtable slot points to */
+inline bool is_func_target(ea_t ea) {
+	if (PH.id == PLFM_ARM) ea &= ~ea_t(1); // Thumb
+	const segment_t* s = getseg(ea);
+	if (s == nullptr) return false;
+
+	return !is_data_seg(s) && is_loaded(ea);
+}
+
+} // namespace classic
