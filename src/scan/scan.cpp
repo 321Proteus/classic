@@ -4,6 +4,24 @@
 
 namespace classic {
 
+namespace {
+
+/** @brief Marks the methods several classes have */
+void mark_shared(class_list_t& out) {
+	std::map<ea_t, int> uses;
+	for (const class_t& c : out.classes) {
+		for (const method_t& m : c.methods)
+			uses[m.ea]++;
+	}
+
+	for (class_t& c : out.classes) {
+		for (method_t& m : c.methods)
+			m.shared = uses[m.ea] > 1;
+	}
+}
+
+} // namespace
+
 class_list_t scan() {
 	show_wait_box("HIDECANCEL\nClassic: scanning for C++ classes");
 	const uint64 start = get_nsec_stamp();
@@ -16,6 +34,7 @@ class_list_t scan() {
 	scan_msvc(index, out);
 	scan_msvc_throws(index, out);
 	scan_symbols(out);
+	mark_shared(out);
 	finish_itanium(out);
 	scan_types(out);
 	scan_candidates(index, out);
@@ -64,8 +83,8 @@ void print_report(const class_list_t& list) {
 		for (const vtable_t& vt : c.vtables)
 			print_vtable(name, vt);
 		for (const method_t& m : c.methods)
-			msg("%s\t%s\t%" FMT_EA "x\t%s\n", METHODS[int(m.kind)], name, m.ea,
-				m.name.c_str());
+			msg("%s\t%s\t%" FMT_EA "x\t%s\t%s\n", METHODS[int(m.kind)], name,
+				m.ea, m.name.c_str(), m.shared ? "shared" : "own");
 	}
 	for (const vtable_t& vt : list.candidates)
 		print_vtable("", vt);
