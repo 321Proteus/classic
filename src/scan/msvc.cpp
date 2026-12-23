@@ -38,12 +38,20 @@ qstring msvc_class_name(ea_t td) {
 
 	qstring out = demangle(qstring("??_R0") + raw.substr(1) + "@8");
 	const size_t end = out.find(" `RTTI");
-	if (end == qstring::npos) return qstring();
+	// IDA can't read some names, but all of them end like this
+	if (end == qstring::npos) return raw.last() == '@' ? raw : qstring();
 	out.resize(end);
 	return out;
 }
 
 namespace {
+
+bool is_hierarchy(ea_t ea) {
+	if (ea == BADADDR || get_dword(ea) != 0) return false;
+
+	const uint32 count = get_dword(ea + 8);
+	return count != 0 && count <= MAX_BASES;
+}
 
 /** @brief Complete object locator */
 struct locator_t {
@@ -58,10 +66,31 @@ bool read_locator(ea_t ea, ea_t td, locator_t* out) {
 
 	out->offset = get_dword(ea + 4);
 	out->hierarchy = msvc_ref(ea + 16);
-	if (out->hierarchy == BADADDR || get_dword(out->hierarchy) != 0)
-		return false;
-	const uint32 count = get_dword(out->hierarchy + 8);
-	return count != 0 && count <= MAX_BASES;
+	return is_hierarchy(out->hierarchy);
+}
+
+/** @brief Class hierarchy descriptors by type descriptor */
+using hierarchies_t = std::map<ea_t, ea_t>;
+
+/**
+ * @brief Adds the hierarchies of the bases in @p hierarchy. A class that is
+ * only used as a base has no vtable that leads to its own
+ */
+void add_base_hierarchies(ea_t hierarchy, hierarchies_t& out) {
+	constexpr uint32 HAS_HIERARCHY = 0x40;
+	const uint32 count = get_dword(hierarchy + 8);
+	const ea_t array = msvc_ref(hierarchy + 12);
+	if (array == BADADDR) return;
+
+	for (uint32 i = 1; i < count; i++) {
+		const ea_t d = msvc_ref(array + 4 * i);
+		if (d == BADADDR) return;
+
+		if ((get_dword(d + 20) & HAS_HIERARCHY) == 0) continue;
+
+		const ea_t h = msvc_ref(d + 24);
+		if (is_hierarchy(h)) out.emplace(msvc_ref(d), h);
+	}
 }
 
 std::vector<base_t> read_bases(ea_t hierarchy) {
@@ -92,6 +121,7 @@ std::vector<base_t> read_bases(ea_t hierarchy) {
 } // namespace
 
 void scan_msvc(const pointer_index_t& index, class_list_t& out) {
+	hierarchies_t of_bases;
 	ea_t last = BADADDR;
 	for (const pointer_t& p : has_rvas() ? index.rva_to_data : index.to_data) {
 		const ea_t td = p.target;
@@ -108,6 +138,7 @@ void scan_msvc(const pointer_index_t& index, class_list_t& out) {
 			locator_t loc;
 			if (!read_locator(col, td, &loc)) continue;
 			if (c.bases.empty()) c.bases = read_bases(loc.hierarchy);
+			add_base_hierarchies(loc.hierarchy, of_bases);
 
 			for (const pointer_t& v : pointers_to(index.to_data, col)) {
 				vtable_t vt;
@@ -118,6 +149,10 @@ void scan_msvc(const pointer_index_t& index, class_list_t& out) {
 			}
 		}
 	}
+
+	for (const auto& [td, hierarchy] : of_bases)
+		if (class_t* c = out.find(td); c != nullptr && c->bases.empty())
+			c->bases = read_bases(hierarchy);
 }
 
 } // namespace classic
