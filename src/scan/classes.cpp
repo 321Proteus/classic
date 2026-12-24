@@ -1,4 +1,5 @@
 #include "classes.hpp"
+#include <set>
 
 namespace classic {
 
@@ -35,6 +36,24 @@ const class_t* class_list_t::find_base(const base_t& base) const {
 
 	auto it = by_name_.find(base.name);
 	return it == by_name_.end() ? nullptr : it->second;
+}
+
+bool class_list_t::derives_from(const class_t& cls, const class_t& base) const {
+	std::vector<const class_t*> pending{ &cls };
+	std::set<const class_t*> seen;
+
+	while (!pending.empty()) {
+		const class_t* c = pending.back();
+		pending.pop_back();
+
+		for (const base_t& b : c->bases) {
+			const class_t* p = find_base(b);
+			if (p == &base) return true;
+			if (p != nullptr && seen.insert(p).second) pending.push_back(p);
+		}
+	}
+
+	return false;
 }
 
 class_t& class_list_t::add(ea_t typeinfo, const qstring& name) {

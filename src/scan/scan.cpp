@@ -35,8 +35,9 @@ class_list_t scan() {
 	scan_msvc(index, out);
 	scan_msvc_throws(index, out);
 	scan_symbols(out);
-	mark_shared(out);
 	finish_itanium(out);
+	scan_code(out);
+	mark_shared(out);
 	scan_types(out);
 	scan_candidates(index, out);
 
@@ -70,7 +71,8 @@ void print_vtable(const char* cls, const vtable_t& vt) {
 } // namespace
 
 void print_report(const class_list_t& list) {
-	static const char* const METHODS[] = { "method", "ctor", "dtor" };
+	static const char* const METHODS[] = { "method", "ctor", "dtor",
+		"ctor or dtor" };
 
 	for (const class_t& c : list.classes) {
 		const char* name = c.name.c_str();
@@ -84,8 +86,9 @@ void print_report(const class_list_t& list) {
 		for (const vtable_t& vt : c.vtables)
 			print_vtable(name, vt);
 		for (const method_t& m : c.methods)
-			msg("%s\t%s\t%" FMT_EA "x\t%s\t%s\n", METHODS[int(m.kind)], name,
-				m.ea, m.name.c_str(), m.shared ? "shared" : "own");
+			msg("%s\t%s\t%" FMT_EA "x\t%s\t%s\t%s\n", METHODS[int(m.kind)],
+				name, m.ea, m.name.c_str(), m.shared ? "shared" : "own",
+				m.from_code ? "code" : "name");
 	}
 	for (const vtable_t& vt : list.candidates)
 		print_vtable("", vt);

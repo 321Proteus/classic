@@ -22,6 +22,7 @@ bool is_com_interface(const class_list_t& list, const class_t& cls) {
 
 		c = list.find_base(c->bases[0]);
 	}
+
 	return false;
 }
 

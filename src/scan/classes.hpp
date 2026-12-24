@@ -38,7 +38,12 @@ struct vtable_t {
 	vtable_kind_t kind = vtable_kind_t::OWN;
 };
 
-enum class method_kind_t { METHOD, CTOR, DTOR };
+enum class method_kind_t {
+	METHOD,
+	CTOR,
+	DTOR,
+	CTOR_OR_DTOR, /**< It sets the vtable, but the rest isn't clear */
+};
 
 struct method_t {
 	ea_t ea = BADADDR;
@@ -47,6 +52,7 @@ struct method_t {
 	/** Other classes have it too: the linker merges functions with the same
 	 * code */
 	bool shared = false;
+	bool from_code = false; /**< Not a name: what the function does */
 };
 
 /** @brief Where a class is known from, a set of flags */
@@ -97,6 +103,8 @@ public:
 	 * anonymous namespaces of different files */
 	class_t* find(const qstring& name);
 	bool is_ambiguous(const qstring& name) const;
+	/** @brief Whether @p base is an ancestor of @p cls */
+	bool derives_from(const class_t& cls, const class_t& base) const;
 	/** @brief The class @p base refers to, null if unknown */
 	const class_t* find_base(const base_t& base) const;
 

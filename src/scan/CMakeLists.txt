@@ -13,3 +13,5 @@ target_sources(classic PRIVATE
     types.cpp
     vtables.cpp
 )
+
+add_subdirectory(code)

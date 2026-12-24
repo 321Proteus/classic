@@ -33,6 +33,13 @@ void scan_msvc_throws(const pointer_index_t& index, class_list_t& out);
 void scan_symbols(class_list_t& out);
 
 /**
+ * @brief Constructors, destructors and class sizes, from the functions that
+ * store vtables. After the names of functions are known: they are never
+ * replaced
+ */
+void scan_code(class_list_t& out);
+
+/**
  * @brief Class sizes from the types of the database. These may be of another
  * version of a library, or of something else with the same name, so only those
  * that fit the bases and vtables are used

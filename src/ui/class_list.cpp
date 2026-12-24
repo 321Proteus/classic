@@ -11,10 +11,10 @@ namespace classic {
 namespace {
 
 constexpr char TITLE[] = "Classic: classes";
-constexpr int WIDTHS[] = { 40, 40, CHCOL_DEC | 7, CHCOL_DEC | 7, CHCOL_DEC | 7,
-	14, CHCOL_EA | 16 };
-constexpr const char* HEADER[] = { "Class", "Bases", "Size", "Vtables",
-	"Methods", "Known from", "Address" };
+constexpr int WIDTHS[] = { 40, 40, CHCOL_DEC | 7, CHCOL_DEC | 7, CHCOL_DEC | 5,
+	CHCOL_DEC | 5, CHCOL_DEC | 7, 14, CHCOL_EA | 16 };
+constexpr const char* HEADER[] = { "Class", "Bases", "Size", "Vtables", "Ctors",
+	"Dtors", "Methods", "Known from", "Address" };
 constexpr bgcolor_t LIBRARY_COLOR = 0xFFFFCC;
 
 struct row_t {
@@ -33,6 +33,11 @@ qstring address(ea_t ea) {
 	qstring s;
 	if (ea != BADADDR) s.sprnt("%a", ea);
 	return s;
+}
+
+size_t count(const class_t& c, method_kind_t kind) {
+	return std::count_if(c.methods.begin(), c.methods.end(),
+		[&](const method_t& m) { return m.kind == kind; });
 }
 
 row_t class_row(const class_t& c) {
@@ -59,9 +64,10 @@ row_t class_row(const class_t& c) {
 	row_t r;
 	r.ea = ea;
 	r.cls = &c;
-	for (const qstring& s :
-		{ name, bases, number(c.size), number(c.vtables.size()),
-			number(c.methods.size()), evidence_text(c.evidence), address(ea) })
+	for (const qstring& s : { name, bases, number(c.size),
+			 number(c.vtables.size()), number(count(c, method_kind_t::CTOR)),
+			 number(count(c, method_kind_t::DTOR)), number(c.methods.size()),
+			 evidence_text(c.evidence), address(ea) })
 		r.cells.push_back(s);
 	return r;
 }
@@ -72,7 +78,7 @@ row_t candidate_row(const vtable_t& vt) {
 	qstring name;
 	name.sprnt("(candidate, %" FMT_Z " slots)", vt.slots);
 	for (const qstring& s : { name, qstring(), qstring(), number(1), qstring(),
-			 qstring("layout only"), address(vt.ea) })
+			 qstring(), qstring(), qstring("layout only"), address(vt.ea) })
 		r.cells.push_back(s);
 	return r;
 }

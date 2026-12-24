@@ -60,18 +60,22 @@ inline bool is_extern(ea_t ea) {
 	return s != nullptr && s->type == SEG_XTRN;
 }
 
-/** @brief Whether the function @p f only jumps to an imported one */
-inline bool is_import_thunk(func_t* f) {
-	if ((f->flags & FUNC_THUNK) == 0) return false;
+/** @brief Where the function @p f jumps to if it does nothing else, or BADADDR
+ */
+inline ea_t thunk_target(func_t* f) {
+	if ((f->flags & FUNC_THUNK) == 0) return BADADDR;
 	ea_t ptr;
 #if IDA_SDK_VERSION >= 940
 	func_entry_info_t fi;
-	if (!get_func_entry_info(&fi, f->start_ea)) return false;
-	return is_extern(calc_thunk_function_target(&fi, &ptr));
+	if (!get_func_entry_info(&fi, f->start_ea)) return BADADDR;
+	return calc_thunk_function_target(&fi, &ptr);
 #else
-	return is_extern(calc_thunk_func_target(f, &ptr));
+	return calc_thunk_func_target(f, &ptr);
 #endif
 }
+
+/** @brief Whether the function @p f only jumps to an imported one */
+inline bool is_import_thunk(func_t* f) { return is_extern(thunk_target(f)); }
 
 /** @brief Whether @p ea can be what a vtable slot points to */
 inline bool is_func_target(ea_t ea) {
