@@ -43,6 +43,10 @@ private:
 	};
 	std::vector<link_t> links_;
 
+	using owners_t = std::vector<const class_t*>;
+	/** Classes whose virtual destructor only calls this function */
+	std::map<ea_t, owners_t> destroyers_;
+
 	bool is_base(const class_t* cls, const candidate_t& of) const {
 		return std::any_of(of.classes.begin(), of.classes.end(),
 			[&](const class_t* c) { return list_.derives_from(*cls, *c); });
@@ -51,10 +55,13 @@ private:
 	void check_slots(ea_t ea, const candidate_t& c);
 	void check_order(ea_t ea, const candidate_t& c);
 	void check_calls(ea_t ea, const candidate_t& c);
+	bool is_freed_next(const trace_t& t, size_t call) const;
 	void check_caller(ea_t caller, const trace_t& t);
 	void follow_links();
 	bool returns_object(ea_t ea) const;
-	const class_t* destroyed_class(ea_t ea, const class_t* stored) const;
+	bool only_destroys(ea_t ea, const trace_t& t) const;
+	void find_destroyers();
+	owners_t destroyed_classes(ea_t ea, const class_t* stored) const;
 	void add_deleting(ctors_t& out) const;
 	obj_gues_t decide(ea_t ea) const;
 };
@@ -117,25 +124,49 @@ void finder_t::check_calls(ea_t ea, const candidate_t& c) {
 		clues_[ea].strong = merge(clues_[ea].strong, found);
 }
 
+/** @brief Whether the memory of the object of a call is freed right after it */
+bool finder_t::is_freed_next(const trace_t& t, size_t call) const {
+	for (size_t i = call + 1; i < t.events.size(); i++) {
+		const event_t& e = t.events[i];
+		if (e.object == t.events[call].object)
+			return e.kind == event_t::CALL &&
+				   memory_.deletes.count(code_.resolve(e.target)) != 0;
+	}
+	return false;
+}
+
 /** @brief What the object is when @p caller calls a candidate on it */
 void finder_t::check_caller(ea_t caller, const trace_t& t) {
-	std::set<ea_t> allocated;
+	std::map<ea_t, bool> allocated; // by the call; whether an object is there
 	const std::vector<const class_t*> owners = code_.slot_owners(caller);
 
-	for (const event_t& e : t.events) {
-		if (e.kind != event_t::CALL) continue;
+	for (size_t i = 0; i < t.events.size(); i++) {
+		const event_t& e = t.events[i];
+		const auto object =
+			e.object.kind == value_t::RESULT && e.object.off == 0
+				? allocated.find(e.object.id)
+				: allocated.end();
+		if (e.kind == event_t::STORE) {
+			// an inlined constructor
+			if (object != allocated.end()) object->second = true;
+			continue;
+		}
 
 		const ea_t to = code_.resolve(e.target);
-		if (memory_.news.count(to) != 0) allocated.insert(e.at);
+		if (memory_.news.count(to) != 0) allocated[e.at] = false;
 
 		const auto callee = code_.candidates().find(to);
 		if (callee == code_.candidates().end()) continue;
 		clues_t& k = clues_[to];
 
-		// just allocated
-		if (e.object.kind == value_t::RESULT && e.object.off == 0 &&
-			allocated.count(e.object.id) != 0)
-			k.strong = merge(k.strong, obj_gues_t::CTOR);
+		// the first call builds the object, and `delete` destroys it before it
+		// frees the memory. Others may be constructors on another path
+		if (object != allocated.end()) {
+			if (!object->second) k.strong = merge(k.strong, obj_gues_t::CTOR);
+			else if (is_freed_next(t, i))
+				k.strong = merge(k.strong, obj_gues_t::DTOR);
+			object->second = true;
+		}
 
 		// A virtual method is called on an object that exists already. The
 		// deleting destructor calls the real one
@@ -184,6 +215,9 @@ bool finder_t::returns_object(ea_t ea) const {
 obj_gues_t finder_t::decide(ea_t ea) const {
 	const clues_t& k = clues_.at(ea);
 	const trace_t& t = code_.traces().at(ea);
+	// MSVC virtual destructors return `this`. Other methods may destroy their
+	// object too, like release()
+	if (k.in_slot && msvc_ && !t.returns_this) return obj_gues_t::NONE;
 	if (k.in_own_slot) return obj_gues_t::DTOR;
 	if (returns_object(ea)) return obj_gues_t::NONE;
 
@@ -197,21 +231,69 @@ obj_gues_t finder_t::decide(ea_t ea) const {
 	return g == obj_gues_t::CTOR && k.in_slot ? obj_gues_t::NONE : g;
 }
 
+/** @brief Whether the virtual method @p ea does nothing but destroy its object.
+ * Others that do it return something else, or do more */
+bool finder_t::only_destroys(ea_t ea, const trace_t& t) const {
+	return !code_.slot_owners(ea).empty() &&
+		   (msvc_ ? t.returns_this : t.events.size() <= 2);
+}
+
+void finder_t::find_destroyers() {
+	for (const auto& [ea, t] : code_.traces()) {
+		if (code_.candidates().count(ea) != 0 || !only_destroys(ea, t))
+			continue;
+		for (const event_t& e : t.events) {
+			if (e.kind != event_t::CALL || !e.object.is_this()) continue;
+
+			const ea_t to = code_.resolve(e.target);
+			if (code_.candidates().count(to) == 0) continue;
+
+			const owners_t owners = code_.slot_owners(ea);
+			owners_t& all = destroyers_[to];
+			all.insert(all.end(), owners.begin(), owners.end());
+		}
+	}
+}
+
 /**
  * @brief The class of the destructor @p ea. The compiler may drop the store of
- * its own vtable and keep the one of a base, but the vtable with it is right
+ * its own vtable and keep the one of a base, but the vtable with the destructor
+ * is right. Several if the linker merged those of different classes
  * @param stored the class of the first vtable it stores
  */
-const class_t* finder_t::destroyed_class(ea_t ea, const class_t* stored) const {
-	const std::vector<const class_t*> owners = code_.slot_owners(ea);
-	for (const class_t* cls : owners) {
-		auto fits = [&](const class_t* o) {
-			return o == cls || list_.derives_from(*o, *cls);
-		};
-		if (std::all_of(owners.begin(), owners.end(), fits)) return cls;
+finder_t::owners_t finder_t::destroyed_classes(
+	ea_t ea, const class_t* stored) const {
+	owners_t owners = code_.slot_owners(ea);
+	if (owners.empty()) {
+		const auto it = destroyers_.find(ea);
+		if (it == destroyers_.end()) return { stored };
+		// it may still be the one of the base, called by derived destructors,
+		// unless that is another function
+		const bool has_other = std::any_of(
+			destroyers_.begin(), destroyers_.end(), [&](const auto& d) {
+				return d.first != ea &&
+					   std::find(d.second.begin(), d.second.end(), stored) !=
+						   d.second.end();
+			});
+		if (!has_other) return { stored };
+
+		owners = it->second;
+		for (const class_t* o : owners)
+			if (o != stored && !list_.derives_from(*o, *stored))
+				return { stored };
 	}
 
-	return stored; // in none, or merged with those of other classes
+	// derived classes may use the destructor of their base
+	owners_t out;
+	for (const class_t* cls : owners) {
+		const bool inherited =
+			std::any_of(owners.begin(), owners.end(), [&](const class_t* o) {
+				return o != cls && list_.derives_from(*cls, *o);
+			});
+		if (!inherited && std::find(out.begin(), out.end(), cls) == out.end())
+			out.push_back(cls);
+	}
+	return out;
 }
 
 /** @brief Adds the virtual destructors that only call the real one, and then
@@ -220,10 +302,7 @@ void finder_t::add_deleting(ctors_t& out) const {
 	ctors_t found;
 
 	for (const auto& [ea, t] : code_.traces()) {
-		if (out.count(ea) != 0 || code_.slot_owners(ea).empty()) continue;
-		// a method that destroys its object isn't one: it returns something
-		// else, or does more
-		if (msvc_ ? !t.returns_this : t.events.size() != 2) continue;
+		if (out.count(ea) != 0 || !only_destroys(ea, t)) continue;
 
 		const class_t* cls = nullptr;
 		for (const event_t& e : t.events) {
@@ -233,10 +312,10 @@ void finder_t::add_deleting(ctors_t& out) const {
 			const auto dtor = out.find(to);
 
 			if (dtor != out.end() && dtor->second.kind == method_kind_t::DTOR)
-				cls = dtor->second.cls;
+				cls = dtor->second.classes.front();
 
 			else if (cls != nullptr && memory_.deletes.count(to) != 0)
-				found[ea] = { method_kind_t::DTOR, destroyed_class(ea, cls) };
+				found[ea] = { method_kind_t::DTOR, destroyed_classes(ea, cls) };
 		}
 	}
 
@@ -260,6 +339,7 @@ ctors_t finder_t::run() {
 	for (const auto& [ea, t] : code_.traces())
 		check_caller(ea, t);
 	follow_links();
+	find_destroyers();
 
 	ctors_t out;
 	for (const auto& [ea, c] : code_.candidates()) {
@@ -275,12 +355,13 @@ ctors_t finder_t::run() {
 		functions.push_back(ea);
 		for (const ea_t f : functions) {
 			if (guess == obj_gues_t::CTOR)
-				out[f] = { method_kind_t::CTOR, c.classes.back() };
+				out[f] = { method_kind_t::CTOR, { c.classes.back() } };
 			else if (guess == obj_gues_t::DTOR)
 				out[f] = { method_kind_t::DTOR,
-					destroyed_class(f, c.classes.front()) };
+					destroyed_classes(code_.slot_owners(f).empty() ? ea : f,
+						c.classes.front()) };
 			else
-				out[f] = { method_kind_t::CTOR_OR_DTOR, c.classes.back() };
+				out[f] = { method_kind_t::CTOR_OR_DTOR, { c.classes.back() } };
 		}
 	}
 	add_deleting(out);

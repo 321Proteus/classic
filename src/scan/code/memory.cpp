@@ -103,8 +103,9 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 					size != 0 && news.count(to) != 0)
 					objects[e.at].size = size;
 
-				if (const auto it = ctors.find(to); it != ctors.end())
-					cls = it->second.cls;
+				if (const auto it = ctors.find(to);
+					it != ctors.end() && it->second.classes.size() == 1)
+					cls = it->second.classes.front();
 
 			} else if (code.is_primary(e.target))
 				cls = code.class_of(e.target);

@@ -9,8 +9,8 @@
 namespace classic {
 
 struct ctor_t {
-	method_kind_t kind; /**< Never METHOD */
-	const class_t* cls;
+	method_kind_t kind;					 /**< Never METHOD */
+	std::vector<const class_t*> classes; /**< Several if merged by the linker */
 };
 
 /** @brief Constructors and destructors by address */

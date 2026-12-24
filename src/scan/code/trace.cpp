@@ -94,6 +94,7 @@ private:
 	state_t st_;
 	insn_t insn_;
 	bool returns_ = false;
+	bool checks_cookie_ = false; /**< The next call checks the stack cookie */
 
 	void step();
 	bool step_sse();
@@ -207,6 +208,13 @@ void tracer_t::check_args() {
 }
 
 void tracer_t::call(const op_t& target) {
+	// MSVC checks the stack cookie just before returning, and the function that
+	// does it keeps the result in rax
+	if (checks_cookie_) {
+		checks_cookie_ = false;
+		return;
+	}
+
 	ea_t to = BADADDR;
 	if (target.type == o_near || target.type == o_far || target.type == o_mem)
 		to = target.addr; // of o_mem, the import table entry
@@ -345,7 +353,13 @@ void tracer_t::step() {
 		return;
 
 	case NN_xor:
-		if (a.type != o_reg || b.type != o_reg || a.reg != b.reg) break;
+		if (a.type != o_reg || b.type != o_reg) break;
+		if (a.reg != b.reg) {
+			checks_cookie_ = inf_get_filetype() == f_PE && a.reg == R_cx &&
+							 value(b).kind == value_t::STACK;
+			break;
+		}
+
 		set(a, constant(0));
 		return;
 

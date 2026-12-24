@@ -53,16 +53,18 @@ void scan_code(class_list_t& out) {
 		classes[&c] = &c;
 	for (const auto& [ea, r] : ctors) {
 		if (has_symbol(ea)) continue;
-		class_t& c = *classes.at(r.cls);
-		method_t m;
-		m.ea = ea;
-		m.kind = r.kind;
-		m.from_code = true;
-		m.name = ctor_name(c.name);
-		if (r.kind == method_kind_t::DTOR) m.name.insert('~');
-		if (r.kind == method_kind_t::CTOR_OR_DTOR)
-			m.name.append(" or ~").append(ctor_name(c.name));
-		c.methods.push_back(m);
+		for (const class_t* cls : r.classes) {
+			class_t& c = *classes.at(cls);
+			method_t m;
+			m.ea = ea;
+			m.kind = r.kind;
+			m.from_code = true;
+			m.name = ctor_name(c.name);
+			if (r.kind == method_kind_t::DTOR) m.name.insert('~');
+			if (r.kind == method_kind_t::CTOR_OR_DTOR)
+				m.name.append(" or ~").append(ctor_name(c.name));
+			c.methods.push_back(m);
+		}
 		count[int(r.kind)]++;
 	}
 
