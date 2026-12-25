@@ -123,6 +123,8 @@ public:
 										  : it - shown_.begin());
 	}
 
+	const class_list_t& classes() const { return list_; }
+
 	selected_class_t get_class(size_t n) const {
 		const class_t* c = row(n).cls;
 		if (c == nullptr) return {};
@@ -161,12 +163,25 @@ void show_classes(class_list_t list) {
 
 void refresh_classes() { refresh_chooser(TITLE); }
 
-selected_class_t selected_class(const action_ctx_base_t& ctx) {
-	if (ctx.widget_title != TITLE || ctx.chooser == nullptr ||
-		ctx.chooser_selection.empty())
-		return {};
+namespace {
 
-	const auto* list = static_cast<const class_chooser_t*>(ctx.chooser);
+const class_chooser_t* chooser_of(const action_ctx_base_t& ctx) {
+	return ctx.widget_title == TITLE
+			   ? static_cast<const class_chooser_t*>(ctx.chooser)
+			   : nullptr;
+}
+
+} // namespace
+
+const class_list_t* all_classes(const action_ctx_base_t& ctx) {
+	const class_chooser_t* list = chooser_of(ctx);
+	return list == nullptr ? nullptr : &list->classes();
+}
+
+selected_class_t selected_class(const action_ctx_base_t& ctx) {
+	const class_chooser_t* list = chooser_of(ctx);
+	if (list == nullptr || ctx.chooser_selection.empty()) return {};
+
 	const size_t n = ctx.chooser_selection[0];
 	return n < list->get_count() ? list->get_class(n) : selected_class_t();
 }

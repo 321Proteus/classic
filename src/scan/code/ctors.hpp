@@ -11,6 +11,8 @@ namespace classic {
 struct ctor_t {
 	method_kind_t kind;					 /**< Never METHOD */
 	std::vector<const class_t*> classes; /**< Several if merged by the linker */
+	variant_t variant = variant_t::COMPLETE;
+	bool sure = false; /**< The kind and the class have good evidence */
 };
 
 /** @brief Constructors and destructors by address */

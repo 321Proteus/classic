@@ -21,4 +21,7 @@ struct selected_class_t {
 };
 selected_class_t selected_class(const action_ctx_base_t& ctx);
 
+/** @brief All the classes, null if the list isn't the current window */
+const class_list_t* all_classes(const action_ctx_base_t& ctx);
+
 } // namespace classic

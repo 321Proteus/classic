@@ -1,3 +1,4 @@
+#include "apply/method_names.hpp"
 #include "util/log.hpp"
 #include "scan/scan.hpp"
 #include "ui/actions.hpp"
@@ -21,9 +22,10 @@ public:
 	}
 	~classic_plugin_t() override { classic::unregister_actions(); }
 
-	/** @param arg REPORT to print the classes instead of showing them */
+	/** @param arg for scripts, instead of showing the classes: REPORT prints
+	 * them, NAME names their constructors and destructors */
 	bool idaapi run(size_t arg) override {
-		constexpr size_t REPORT = 1;
+		constexpr size_t REPORT = 1, NAME = 2;
 
 		if (!auto_is_ok())
 			cl_log("IDA is still analyzing the file, some classes may be "
@@ -31,6 +33,8 @@ public:
 
 		classic::class_list_t list = classic::scan();
 		if (arg == REPORT) classic::print_report(list);
+		else if (arg == NAME)
+			classic::name_methods(list);
 		else
 			classic::show_classes(std::move(list));
 		return true;

@@ -7,6 +7,7 @@
 #include "db/names.hpp"
 #include "db/segments.hpp"
 #include <algorithm>
+#include <bytes.hpp>
 #include <demangle.hpp>
 #include <funcs.hpp>
 #include <name.hpp>
@@ -142,7 +143,10 @@ void scan_symbols(class_list_t& out) {
 	for (size_t i = 0, n = get_nlist_size(); i < n; i++) {
 		const char* mangled = get_nlist_name(i);
 		if (mangled == nullptr || !is_mangled(mangled)) continue;
+
 		const ea_t ea = get_nlist_ea(i);
+		if (has_auto_name(get_flags(ea))) continue; // ours: only a guess
+
 		int32 type;
 		qstring name = demangle(mangled, &type);
 		if (name.empty()) continue;

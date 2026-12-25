@@ -1,4 +1,5 @@
 #include "actions.hpp"
+#include "apply/method_names.hpp"
 #include "class_list.hpp"
 #include "db/names.hpp"
 #include "db/settings.hpp"
@@ -11,6 +12,7 @@ namespace {
 
 constexpr char SHOW_LIBRARY[] = "classic:show_library";
 constexpr char MARK_LIBRARY[] = "classic:mark_library";
+constexpr char NAME_METHODS[] = "classic:name_methods";
 constexpr char SETTINGS[] = "classic:settings";
 
 struct show_library_t : public action_handler_t {
@@ -75,6 +77,20 @@ struct mark_library_t : public action_handler_t {
 	}
 };
 
+struct name_methods_t : public action_handler_t {
+	int idaapi activate(action_activation_ctx_t* ctx) override {
+		const class_list_t* list = all_classes(*ctx);
+		if (list == nullptr) return 0;
+		name_methods(*list);
+		return 1;
+	}
+
+	action_state_t idaapi update(action_update_ctx_t* ctx) override {
+		return all_classes(*ctx) == nullptr ? AST_DISABLE_FOR_WIDGET
+											: AST_ENABLE_FOR_WIDGET;
+	}
+};
+
 struct settings_action_t : public action_handler_t {
 	int idaapi activate(action_activation_ctx_t*) override {
 		show_settings();
@@ -88,6 +104,7 @@ struct settings_action_t : public action_handler_t {
 
 show_library_t show_library;
 mark_library_t mark_library;
+name_methods_t name_methods_action;
 settings_action_t settings_action;
 
 } // namespace
@@ -99,6 +116,12 @@ void register_actions(plugmod_t* owner) {
 	register_action(show);
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(MARK_LIBRARY,
 		"Treat as a library", &mark_library, owner, nullptr, nullptr, -1));
+	register_action(ACTION_DESC_LITERAL_PLUGMOD(NAME_METHODS,
+		"Name constructors and destructors", &name_methods_action, owner,
+		nullptr,
+		"Name those with good evidence in all classes, preserving the already "
+		"existing labels",
+		-1));
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(SETTINGS, "Settings...",
 		&settings_action, owner, nullptr, nullptr, -1));
 }
@@ -106,10 +129,12 @@ void register_actions(plugmod_t* owner) {
 void unregister_actions() {
 	unregister_action(SHOW_LIBRARY);
 	unregister_action(MARK_LIBRARY);
+	unregister_action(NAME_METHODS);
 	unregister_action(SETTINGS);
 }
 
 void attach_class_actions(TWidget* widget) {
+	attach_action_to_popup(widget, nullptr, NAME_METHODS);
 	attach_action_to_popup(widget, nullptr, MARK_LIBRARY);
 	attach_action_to_popup(widget, nullptr, SHOW_LIBRARY);
 	attach_action_to_popup(widget, nullptr, SETTINGS);

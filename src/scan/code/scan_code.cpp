@@ -15,7 +15,8 @@ bool has_symbol(ea_t ea) {
 	const func_t* f = get_func(ea);
 	qstring name;
 	return f != nullptr && (f->flags & FUNC_LIB) == 0 &&
-		   get_name(&name, ea) > 0 && !demangle(name).empty();
+		   !has_auto_name(get_flags(ea)) && get_name(&name, ea) > 0 &&
+		   !demangle(name).empty();
 }
 
 bool is_msvc(const class_list_t& list) {
@@ -59,6 +60,8 @@ void scan_code(class_list_t& out) {
 			m.ea = ea;
 			m.kind = r.kind;
 			m.from_code = true;
+			m.variant = r.variant;
+			m.sure = r.sure;
 			m.name = ctor_name(c.name);
 			if (r.kind == method_kind_t::DTOR) m.name.insert('~');
 			if (r.kind == method_kind_t::CTOR_OR_DTOR)

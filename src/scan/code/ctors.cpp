@@ -63,6 +63,8 @@ private:
 	void find_destroyers();
 	owners_t destroyed_classes(ea_t ea, const class_t* stored) const;
 	void add_deleting(ctors_t& out) const;
+	bool is_sure(ea_t ea, const ctor_t& r) const;
+	variant_t variant(ea_t ea, bool has_forwarders) const;
 	obj_gues_t decide(ea_t ea) const;
 };
 
@@ -315,11 +317,40 @@ void finder_t::add_deleting(ctors_t& out) const {
 				cls = dtor->second.classes.front();
 
 			else if (cls != nullptr && memory_.deletes.count(to) != 0)
-				found[ea] = { method_kind_t::DTOR, destroyed_classes(ea, cls) };
+				found[ea] = { method_kind_t::DTOR, destroyed_classes(ea, cls),
+					variant_t::DELETING, true };
 		}
 	}
 
 	out.merge(found);
+}
+
+/** @brief Whether something shows both what @p ea is and its class. What only
+ * returns `this` may be a function that returns an object, and what only stores
+ * a vtable may be the destructor of a derived class */
+bool finder_t::is_sure(ea_t ea, const ctor_t& r) const {
+	if (r.classes.size() != 1 || r.kind == method_kind_t::CTOR_OR_DTOR)
+		return false;
+	const clues_t& k = clues_.at(ea);
+	if (r.kind == method_kind_t::CTOR)
+		return k.strong == obj_gues_t::CTOR || k.callers == obj_gues_t::CTOR;
+
+	const auto it = destroyers_.find(ea);
+	return k.in_own_slot || (it != destroyers_.end() &&
+								std::find(it->second.begin(), it->second.end(),
+									r.classes.front()) != it->second.end());
+}
+
+variant_t finder_t::variant(ea_t ea, bool has_forwarders) const {
+	const std::vector<event_t>& events = code_.traces().at(ea).events;
+	const bool in_slot = !code_.slot_owners(ea).empty();
+	const bool frees =
+		std::any_of(events.begin(), events.end(), [&](const event_t& e) {
+			return e.kind == event_t::CALL && e.object.is_this() &&
+				   memory_.deletes.count(code_.resolve(e.target)) != 0;
+		});
+	if (in_slot && (msvc_ || frees)) return variant_t::DELETING;
+	return has_forwarders ? variant_t::BASE : variant_t::COMPLETE;
 }
 
 /** @brief Whether @p c is the wrapper of a callable. MSVC's std::function
@@ -362,6 +393,11 @@ ctors_t finder_t::run() {
 						c.classes.front()) };
 			else
 				out[f] = { method_kind_t::CTOR_OR_DTOR, { c.classes.back() } };
+			out[f].variant = variant(f, f == ea && !c.forwarders.empty());
+			// a derived destructor may do nothing but call the one of its base
+			const bool may_be_derived = f != ea && guess == obj_gues_t::DTOR &&
+										code_.slot_owners(f).empty();
+			out[f].sure = !may_be_derived && is_sure(ea, out[f]);
 		}
 	}
 	add_deleting(out);

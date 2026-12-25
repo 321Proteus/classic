@@ -45,6 +45,13 @@ enum class method_kind_t {
 	CTOR_OR_DTOR, /**< It sets the vtable, but the rest isn't clear */
 };
 
+/** @brief Compilers make several functions of one constructor or destructor */
+enum class variant_t {
+	COMPLETE, /**< For whole objects */
+	BASE,	  /**< Itanium: for the part of a derived object */
+	DELETING, /**< A destructor that frees the memory too */
+};
+
 struct method_t {
 	ea_t ea = BADADDR;
 	qstring name; /**< Without the class */
@@ -53,6 +60,10 @@ struct method_t {
 	 * code */
 	bool shared = false;
 	bool from_code = false; /**< Not a name: what the function does */
+
+	// of constructors and destructors from code
+	variant_t variant = variant_t::COMPLETE;
+	bool sure = false; /**< The kind and the class have good evidence */
 };
 
 /** @brief Where a class is known from, a set of flags */

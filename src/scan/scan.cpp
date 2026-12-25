@@ -86,9 +86,9 @@ void print_report(const class_list_t& list) {
 		for (const vtable_t& vt : c.vtables)
 			print_vtable(name, vt);
 		for (const method_t& m : c.methods)
-			msg("%s\t%s\t%" FMT_EA "x\t%s\t%s\t%s\n", METHODS[int(m.kind)],
+			msg("%s\t%s\t%" FMT_EA "x\t%s\t%s\t%s\t%s\n", METHODS[int(m.kind)],
 				name, m.ea, m.name.c_str(), m.shared ? "shared" : "own",
-				m.from_code ? "code" : "name");
+				m.from_code ? "code" : "name", m.sure ? "sure" : "");
 	}
 	for (const vtable_t& vt : list.candidates)
 		print_vtable("", vt);
