@@ -107,8 +107,9 @@ private:
 											   vtables_.end(), ea_t(v.off));
 	}
 
-	/** @brief Reads memory. Of constants, only those that lead to vtables are
-	 * of interest: the GOT has the start of the symbol, just before one */
+	/** @brief Reads memory. Of constants, only the GOT and what leads to
+	 * vtables are of interest: the GOT has the start of the symbol, just before
+	 * one */
 	value_t load(const value_t& address) const {
 		if (address.kind == value_t::STACK) {
 			const auto it = st_.stack.find(address.off);
@@ -119,6 +120,7 @@ private:
 
 		constexpr ea_t MAX_HEADER = 64;
 		const ea_t p = read_ptr(address.off);
+		if (is_loader_table(getseg(address.off))) return constant(p);
 		const auto vt = std::lower_bound(vtables_.begin(), vtables_.end(), p);
 		return vt != vtables_.end() && *vt - p <= MAX_HEADER ? constant(p)
 															 : value_t{};
@@ -219,8 +221,9 @@ void tracer_t::call(const op_t& target) {
 	if (target.type == o_near || target.type == o_far || target.type == o_mem)
 		to = target.addr; // of o_mem, the import table entry
 
-	out_.events.push_back(
-		{ event_t::CALL, insn_.ea, to, st_.regs[abi().args[0]] });
+	const std::vector<int>& args = abi().args;
+	out_.events.push_back({ event_t::CALL, insn_.ea, to, st_.regs[args[0]],
+		st_.regs[args[1]], st_.regs[args[2]] });
 	for (const int r : abi().volatiles)
 		st_.regs[r] = {};
 	for (int i = 0; i < abi().volatile_xmms; i++)

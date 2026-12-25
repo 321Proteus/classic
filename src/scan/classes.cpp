@@ -15,6 +15,11 @@ const vtable_t* class_t::primary_vtable() const {
 	return nullptr;
 }
 
+const class_t* class_list_t::find(ea_t typeinfo) const {
+	const auto it = by_typeinfo_.find(typeinfo);
+	return it == by_typeinfo_.end() ? nullptr : it->second;
+}
+
 class_t* class_list_t::find(ea_t typeinfo) {
 	auto it = by_typeinfo_.find(typeinfo);
 	return it == by_typeinfo_.end() ? nullptr : it->second;

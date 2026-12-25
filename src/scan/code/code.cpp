@@ -120,6 +120,18 @@ bool code_t::forwards_to(ea_t function, ea_t candidate) const {
 		   resolve(t.events[0].target) == candidate && !t.returns_this;
 }
 
+void code_t::add_callers(ea_t function, bool only_virtual) {
+	xrefblk_t xb;
+	for (bool ok = xb.first_to(function, XREF_ALL); ok; ok = xb.next_to()) {
+		const ea_t f = function_at(xb.from);
+		if (f == BADADDR || f == function) continue;
+
+		if (!only_virtual || slots_.count(f) != 0) trace(f);
+		if ((get_func(f)->flags & FUNC_THUNK) != 0)
+			add_callers(f, only_virtual);
+	}
+}
+
 void code_t::trace_callers() {
 	struct call_t {
 		ea_t to, candidate;

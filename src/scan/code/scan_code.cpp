@@ -35,10 +35,15 @@ void scan_code(class_list_t& out) {
 		return;
 	}
 
-	const code_t code(out);
-	const allocators_t memory = find_allocators(code);
-	const ctors_t ctors = find_ctors(out, code, memory, is_msvc(out));
-	const auto sizes = find_sizes(out, code, ctors, memory.news);
+	code_t code(out);
+	const runtime_t runtime = find_runtime(code);
+	for (const ea_t ea : runtime.deletes)
+		code.add_callers(ea, true);
+	for (const ea_t ea : runtime.throws)
+		code.add_callers(ea, false);
+
+	const ctors_t ctors = find_ctors(out, code, runtime, is_msvc(out));
+	const auto sizes = find_sizes(out, code, ctors, runtime);
 
 	size_t count[4] = {}, sized = 0;
 	for (class_t& c : out.classes) {

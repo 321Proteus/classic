@@ -37,6 +37,10 @@ public:
 	/** @brief The classes that have the function @p ea in a vtable */
 	std::vector<const class_t*> slot_owners(ea_t ea) const;
 
+	/** @brief Traces the functions that call @p function too
+	 * @param only_virtual only those in vtables */
+	void add_callers(ea_t function, bool only_virtual);
+
 private:
 	struct owner_t {
 		const class_t* cls;

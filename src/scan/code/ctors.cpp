@@ -1,4 +1,5 @@
 #include "ctors.hpp"
+#include "db/read.hpp"
 #include <algorithm>
 
 namespace classic {
@@ -24,15 +25,15 @@ struct clues_t {
 class finder_t {
 public:
 	finder_t(const class_list_t& list, const code_t& code,
-		const allocators_t& memory, bool msvc)
-		: list_(list), code_(code), memory_(memory), msvc_(msvc) {}
+		const runtime_t& runtime, bool msvc)
+		: list_(list), code_(code), runtime_(runtime), msvc_(msvc) {}
 
 	ctors_t run();
 
 private:
 	const class_list_t& list_;
 	const code_t& code_;
-	const allocators_t& memory_;
+	const runtime_t& runtime_;
 	const bool msvc_;
 	std::map<ea_t, clues_t> clues_;
 
@@ -60,9 +61,12 @@ private:
 	void follow_links();
 	bool returns_object(ea_t ea) const;
 	bool only_destroys(ea_t ea, const trace_t& t) const;
+	bool frees_object(const trace_t& t) const;
+	bool is_first_to_free(ea_t ea) const;
 	void find_destroyers();
 	owners_t destroyed_classes(ea_t ea, const class_t* stored) const;
 	void add_deleting(ctors_t& out) const;
+	void add_thrown(ctors_t& out) const;
 	bool is_sure(ea_t ea, const ctor_t& r) const;
 	variant_t variant(ea_t ea, bool has_forwarders) const;
 	obj_gues_t decide(ea_t ea) const;
@@ -103,7 +107,7 @@ void finder_t::check_calls(ea_t ea, const candidate_t& c) {
 			continue;
 		const ea_t to = code_.resolve(e.target);
 		if (e.object.off == 0 && i > c.last_store &&
-			memory_.deletes.count(to) != 0)
+			runtime_.deletes.count(to) != 0)
 			found = merge(found, obj_gues_t::DTOR);
 
 		const auto callee = code_.candidates().find(to);
@@ -132,7 +136,7 @@ bool finder_t::is_freed_next(const trace_t& t, size_t call) const {
 		const event_t& e = t.events[i];
 		if (e.object == t.events[call].object)
 			return e.kind == event_t::CALL &&
-				   memory_.deletes.count(code_.resolve(e.target)) != 0;
+				   runtime_.deletes.count(code_.resolve(e.target)) != 0;
 	}
 	return false;
 }
@@ -155,7 +159,7 @@ void finder_t::check_caller(ea_t caller, const trace_t& t) {
 		}
 
 		const ea_t to = code_.resolve(e.target);
-		if (memory_.news.count(to) != 0) allocated[e.at] = false;
+		if (runtime_.news.count(to) != 0) allocated[e.at] = false;
 
 		const auto callee = code_.candidates().find(to);
 		if (callee == code_.candidates().end()) continue;
@@ -233,6 +237,14 @@ obj_gues_t finder_t::decide(ea_t ea) const {
 	return g == obj_gues_t::CTOR && k.in_slot ? obj_gues_t::NONE : g;
 }
 
+/** @brief Whether it passes `this` to `operator delete` */
+bool finder_t::frees_object(const trace_t& t) const {
+	return std::any_of(t.events.begin(), t.events.end(), [&](const event_t& e) {
+		return e.kind == event_t::CALL && e.object.is_this() &&
+			   runtime_.deletes.count(code_.resolve(e.target)) != 0;
+	});
+}
+
 /** @brief Whether the virtual method @p ea does nothing but destroy its object.
  * Others that do it return something else, or do more */
 bool finder_t::only_destroys(ea_t ea, const trace_t& t) const {
@@ -298,13 +310,34 @@ finder_t::owners_t finder_t::destroyed_classes(
 	return out;
 }
 
-/** @brief Adds the virtual destructors that only call the real one, and then
- * free the object */
+/**
+ * @brief Whether no function before @p ea in its vtables frees the object.
+ * Other methods may do nothing else either, such as those of std::function, but
+ * destructors come first there
+ */
+bool finder_t::is_first_to_free(ea_t ea) const {
+	for (const class_t* cls : code_.slot_owners(ea)) {
+		for (const vtable_t& vt : cls->vtables) {
+			for (size_t i = 0; i < vt.slots; i++) {
+				const ea_t slot = read_ptr(vt.ea + i * ptr_size());
+				if (slot == ea) break;
+				const auto t = code_.traces().find(slot);
+				if (t != code_.traces().end() && frees_object(t->second))
+					return false;
+			}
+		}
+	}
+	return true;
+}
+
+/** @brief Adds the virtual destructors that don't store a vtable: they only
+ * call the real one, or there is nothing to destroy, and free the object */
 void finder_t::add_deleting(ctors_t& out) const {
 	ctors_t found;
 
 	for (const auto& [ea, t] : code_.traces()) {
 		if (out.count(ea) != 0 || !only_destroys(ea, t)) continue;
+		if (!msvc_ && !is_first_to_free(ea)) continue;
 
 		const class_t* cls = nullptr;
 		for (const event_t& e : t.events) {
@@ -316,13 +349,42 @@ void finder_t::add_deleting(ctors_t& out) const {
 			if (dtor != out.end() && dtor->second.kind == method_kind_t::DTOR)
 				cls = dtor->second.classes.front();
 
-			else if (cls != nullptr && memory_.deletes.count(to) != 0)
+			else if (runtime_.deletes.count(to) != 0 &&
+					 (cls != nullptr || msvc_ || t.events.size() == 1))
 				found[ea] = { method_kind_t::DTOR, destroyed_classes(ea, cls),
 					variant_t::DELETING, true };
 		}
 	}
 
 	out.merge(found);
+}
+
+/** @brief Adds the destructors of thrown objects: the type is next to them */
+void finder_t::add_thrown(ctors_t& out) const {
+	std::map<ea_t, std::set<const class_t*>> found;
+
+	for (const auto& [ea, t] : code_.traces()) {
+		for (const event_t& e : t.events) {
+			if (e.kind != event_t::CALL ||
+				runtime_.throws.count(code_.resolve(e.target)) == 0 ||
+				e.second.kind != value_t::CONST ||
+				e.third.kind != value_t::CONST)
+				continue;
+			const func_t* f = get_func(e.third.off);
+			const class_t* cls = list_.find(ea_t(e.second.off));
+			if (f != nullptr && f->start_ea == ea_t(e.third.off) &&
+				(f->flags & FUNC_THUNK) == 0 && cls != nullptr)
+				found[f->start_ea].insert(cls);
+		}
+	}
+
+	for (const auto& [ea, classes] : found) {
+		ctor_t& r = out[ea];
+		if (r.sure) continue;
+		r.kind = method_kind_t::DTOR;
+		r.classes.assign(classes.begin(), classes.end());
+		r.sure = classes.size() == 1;
+	}
 }
 
 /** @brief Whether something shows both what @p ea is and its class. What only
@@ -342,13 +404,8 @@ bool finder_t::is_sure(ea_t ea, const ctor_t& r) const {
 }
 
 variant_t finder_t::variant(ea_t ea, bool has_forwarders) const {
-	const std::vector<event_t>& events = code_.traces().at(ea).events;
 	const bool in_slot = !code_.slot_owners(ea).empty();
-	const bool frees =
-		std::any_of(events.begin(), events.end(), [&](const event_t& e) {
-			return e.kind == event_t::CALL && e.object.is_this() &&
-				   memory_.deletes.count(code_.resolve(e.target)) != 0;
-		});
+	const bool frees = frees_object(code_.traces().at(ea));
 	if (in_slot && (msvc_ || frees)) return variant_t::DELETING;
 	return has_forwarders ? variant_t::BASE : variant_t::COMPLETE;
 }
@@ -401,14 +458,15 @@ ctors_t finder_t::run() {
 		}
 	}
 	add_deleting(out);
+	add_thrown(out);
 	return out;
 }
 
 } // namespace
 
 ctors_t find_ctors(const class_list_t& list, const code_t& code,
-	const allocators_t& memory, bool msvc) {
-	return finder_t(list, code, memory, msvc).run();
+	const runtime_t& runtime, bool msvc) {
+	return finder_t(list, code, runtime, msvc).run();
 }
 
 } // namespace classic

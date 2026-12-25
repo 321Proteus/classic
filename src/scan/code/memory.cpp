@@ -19,6 +19,18 @@ bool is_named(ea_t ea, const char* itanium, const char* msvc) {
 		   name.find(msvc) != qstring::npos;
 }
 
+/** @brief The function @p name of the runtime, and the stub that calls it.
+ * Mach-O names have one more underscore, and IDA adds a prefix to imports */
+std::set<ea_t> named(const char* name) {
+	std::set<ea_t> out;
+	for (const char* prefix : { "", "_", ".", "__imp_", "__imp__" })
+		if (const ea_t ea =
+				get_name_ea(BADADDR, (qstring(prefix) + name).c_str());
+			ea != BADADDR)
+			out.insert(ea);
+	return out;
+}
+
 /** @brief How often functions are used like an operator */
 using uses_t = std::map<ea_t, size_t>;
 
@@ -36,9 +48,8 @@ std::set<ea_t> pick(const uses_t& uses, const char* itanium, const char* msvc) {
 	return out;
 }
 
-/** @brief The size a call allocates, if it is `operator new`, or 0 */
-asize_t allocated_size(const event_t& call) {
-	const value_t& size = call.object; // the first argument
+/** @brief The size of an object passed to a function, or 0 */
+asize_t object_size(const value_t& size) {
 	return size.kind == value_t::CONST && size.off > 0 && size.off < MAX_SIZE
 			   ? asize_t(size.off)
 			   : 0;
@@ -46,14 +57,14 @@ asize_t allocated_size(const event_t& call) {
 
 } // namespace
 
-allocators_t find_allocators(const code_t& code) {
+runtime_t find_runtime(const code_t& code) {
 	uses_t news; // their result gets a vtable
 	for (const auto& [ea, t] : code.traces()) {
 		std::map<ea_t, ea_t> calls; // where -> function
 
 		for (const event_t& e : t.events) {
 			if (e.kind == event_t::CALL) {
-				if (e.target == BADADDR || allocated_size(e) == 0) continue;
+				if (e.target == BADADDR || object_size(e.object) == 0) continue;
 				const ea_t to = code.resolve(e.target);
 				calls[e.at] = to;
 				news.emplace(to, 0);
@@ -80,12 +91,32 @@ allocators_t find_allocators(const code_t& code) {
 		if (code.candidates().count(to) == 0) deletes[to]++;
 	}
 
-	return { pick(news, "_Znw", "??2@"), pick(deletes, "_Zdl", "??3@") };
+	runtime_t out;
+	out.news = pick(news, "_Znw", "??2@");
+	out.news.merge(named("__cxa_allocate_exception"));
+	out.deletes = pick(deletes, "_Zdl", "??3@");
+	out.throws = named("__cxa_throw");
+	return out;
 }
 
 std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
-	const code_t& code, const ctors_t& ctors, const std::set<ea_t>& news) {
-	std::map<const class_t*, std::set<asize_t>> sizes;
+	const code_t& code, const ctors_t& ctors, const runtime_t& runtime) {
+	using sizes_t = std::map<const class_t*, std::set<asize_t>>;
+	sizes_t allocated, freed;
+
+	// every class has its own deleting destructor. If they are merged, the
+	// objects have the same size
+	for (const auto& [ea, r] : ctors) {
+		if (r.variant != variant_t::DELETING) continue;
+		for (const event_t& e : code.traces().at(ea).events) {
+			if (e.kind != event_t::CALL || !e.object.is_this() ||
+				runtime.deletes.count(code.resolve(e.target)) == 0)
+				continue;
+			if (const asize_t size = object_size(e.second); size != 0)
+				for (const class_t* cls : code.slot_owners(ea))
+					freed[cls].insert(size);
+		}
+	}
 
 	for (const auto& [ea, t] : code.traces()) {
 		struct object_t {
@@ -99,8 +130,8 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 
 			if (e.kind == event_t::CALL) {
 				const ea_t to = code.resolve(e.target);
-				if (const asize_t size = allocated_size(e);
-					size != 0 && news.count(to) != 0)
+				if (const asize_t size = object_size(e.object);
+					size != 0 && runtime.news.count(to) != 0)
 					objects[e.at].size = size;
 
 				if (const auto it = ctors.find(to);
@@ -126,12 +157,13 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 		}
 
 		for (const auto& [at, o] : objects)
-			if (o.clear && o.cls != nullptr) sizes[o.cls].insert(o.size);
+			if (o.clear && o.cls != nullptr) allocated[o.cls].insert(o.size);
 	}
 
 	std::map<const class_t*, asize_t> out;
-	for (const auto& [cls, s] : sizes)
-		if (s.size() == 1) out.emplace(cls, *s.begin());
+	for (const sizes_t* sizes : { &freed, &allocated }) // the first is safer
+		for (const auto& [cls, s] : *sizes)
+			if (s.size() == 1) out.emplace(cls, *s.begin());
 	return out;
 }
 

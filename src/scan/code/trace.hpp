@@ -41,6 +41,7 @@ struct event_t {
 	ea_t at;
 	ea_t target;	/**< The vtable stored or the function called, or BADADDR */
 	value_t object; /**< Where the vtable goes, or the first argument */
+	value_t second = {}, third = {}; /**< The next arguments */
 };
 
 /** @brief What a function does, in the order of execution */

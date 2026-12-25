@@ -110,6 +110,7 @@ public:
 	class_t& add_another(const qstring& name);
 
 	class_t* find(ea_t typeinfo);
+	const class_t* find(ea_t typeinfo) const;
 	/** @brief Null too if several classes have the name, such as those in the
 	 * anonymous namespaces of different files */
 	class_t* find(const qstring& name);
