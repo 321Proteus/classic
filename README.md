@@ -26,7 +26,7 @@ The build goes to `$IDABIN/plugins/classic/`. Without `IDABIN` it is
 
 ## Run
 
-Run **Classic** from *Edit > Plugins*.
+Run **Classic** from *Edit > Plugins*. The settings are in *Options > Classes...*.
 
 ## License
 
