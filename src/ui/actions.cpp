@@ -10,25 +10,9 @@ namespace classic {
 
 namespace {
 
-constexpr char SHOW_LIBRARY[] = "classic:show_library";
 constexpr char MARK_LIBRARY[] = "classic:mark_library";
 constexpr char NAME_METHODS[] = "classic:name_methods";
 constexpr char SETTINGS[] = "classic:settings";
-
-struct show_library_t : public action_handler_t {
-	int idaapi activate(action_activation_ctx_t*) override {
-		settings_t s = load_settings();
-		s.show_library = !s.show_library;
-		save_settings(s);
-		refresh_classes();
-		return 1;
-	}
-
-	action_state_t idaapi update(action_update_ctx_t*) override {
-		update_action_checked(SHOW_LIBRARY, load_settings().show_library);
-		return AST_ENABLE;
-	}
-};
 
 /** @brief Adds the namespace of the selected class to the libraries, or removes
  * it */
@@ -102,7 +86,6 @@ struct settings_action_t : public action_handler_t {
 	}
 };
 
-show_library_t show_library;
 mark_library_t mark_library;
 name_methods_t name_methods_action;
 settings_action_t settings_action;
@@ -110,10 +93,6 @@ settings_action_t settings_action;
 } // namespace
 
 void register_actions(plugmod_t* owner) {
-	action_desc_t show = ACTION_DESC_LITERAL_PLUGMOD(SHOW_LIBRARY,
-		"Show library classes", &show_library, owner, nullptr, nullptr, -1);
-	show.flags |= ADF_CHECKABLE;
-	register_action(show);
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(MARK_LIBRARY,
 		"Treat as a library", &mark_library, owner, nullptr, nullptr, -1));
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(NAME_METHODS,
@@ -122,22 +101,22 @@ void register_actions(plugmod_t* owner) {
 		"Name those with good evidence in all classes, preserving the already "
 		"existing labels",
 		-1));
-	register_action(ACTION_DESC_LITERAL_PLUGMOD(SETTINGS, "Settings...",
-		&settings_action, owner, nullptr, nullptr, -1));
+	register_action(ACTION_DESC_LITERAL_PLUGMOD(SETTINGS, "Classes...",
+		&settings_action, owner, nullptr,
+		"Choose which classes Classic treats as library classes", -1));
+	attach_action_to_menu("Options/", SETTINGS, SETMENU_APP);
 }
 
 void unregister_actions() {
-	unregister_action(SHOW_LIBRARY);
 	unregister_action(MARK_LIBRARY);
 	unregister_action(NAME_METHODS);
+	detach_action_from_menu("Options/Classes...", SETTINGS);
 	unregister_action(SETTINGS);
 }
 
 void attach_class_actions(TWidget* widget) {
 	attach_action_to_popup(widget, nullptr, NAME_METHODS);
 	attach_action_to_popup(widget, nullptr, MARK_LIBRARY);
-	attach_action_to_popup(widget, nullptr, SHOW_LIBRARY);
-	attach_action_to_popup(widget, nullptr, SETTINGS);
 }
 
 } // namespace classic

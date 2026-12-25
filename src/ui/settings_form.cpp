@@ -100,15 +100,15 @@ int idaapi on_remove(int, form_actions_t& fa) {
 
 void show_settings() {
 	static const char FORM[] =
-		"Classic settings\n"
+		"Classes\n"
 		"\n"
 		"%*\n"
-		"Classes of these libraries are hidden:\n"
+		"Library namespaces and classes:\n"
 		"<:E1::40::>\n"
 		"<#Add a namespace, a class or a prefix such as _ck*#+:B2:0:::>"
 		"<#Remove the selected one#-:B3:0:::>\n"
-		"<Hide COM interfaces:C4>\n"
-		"<Show library classes anyway:C5>6>\n"
+		"<Treat COM interfaces as library classes:C4>\n"
+		"<Show library classes in the list:C5>6>\n"
 		"\n";
 
 	settings_t s = load_settings();

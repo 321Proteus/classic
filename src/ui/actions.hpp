@@ -2,7 +2,7 @@
 
 /**
  * @file actions.hpp
- * @brief The commands in the context menus of the plugin's windows
+ * @brief The commands in IDA menus and the plugin's windows
  */
 #include <idp.hpp>
 #include <kernwin.hpp>
