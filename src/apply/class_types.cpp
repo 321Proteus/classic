@@ -115,12 +115,19 @@ void builder_t::add_limits(const class_t& c) {
 	}
 }
 
-/** @brief The size IDA gives @p type in a derived class. The Itanium ABI uses
- * the padding at the end for other members, and IDA follows the compiler set in
- * the database */
+/** @brief Where the members of a class derived from @p type start. That may be
+ * in the padding at its end, by the rules of the database's compiler */
 asize_t builder_t::size_as_base(const tinfo_t& type) const {
-	return inf_get_cc_id() == COMP_GNU ? type.get_unpadded_size()
-									   : type.get_size();
+	udt_type_data_t udt;
+	udt.taudt_bits |= TAUDT_CPPOBJ;
+	add_member(udt, "base", type, 0, TAFLD_BASECLASS);
+	add_member(udt, "next", tinfo_t(BT_INT8 | BTMT_CHAR), type.get_size());
+	tinfo_t derived;
+	udt_type_data_t placed;
+	return derived.create_udt(udt) && derived.get_udt_details(&placed) &&
+				   placed.size() == 2
+			   ? asize_t(placed[1].offset / 8)
+			   : type.get_size();
 }
 
 /** @brief Declares a class, for types that point to it */
