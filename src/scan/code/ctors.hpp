@@ -27,9 +27,8 @@ struct runtime_t {
 };
 runtime_t find_runtime(const code_t& code);
 
-/** @param msvc whether the code follows the MSVC ABI */
 ctors_t find_ctors(const class_list_t& list, const code_t& code,
-	const runtime_t& runtime, bool msvc);
+	const runtime_t& runtime, const abi_t& abi);
 
 /** @brief Sizes of classes, from the memory allocated and freed for their
  * objects. Those with contradicting ones are left out */

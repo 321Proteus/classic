@@ -17,6 +17,9 @@ inline int ptr_size() { return inf_is_64bit() ? 8 : 4; }
 /** @brief Whether the database has 64-bit Intel code */
 inline bool is_x64() { return PH.id == PLFM_386 && inf_is_64bit(); }
 
+/** @brief Whether the idb has 32-bit ARM code */
+inline bool is_arm32() { return PH.id == PLFM_ARM && !inf_is_64bit(); }
+
 inline ea_t read_ptr(ea_t ea) {
 	return ptr_size() == 8 ? ea_t(get_qword(ea)) : ea_t(get_dword(ea));
 }

@@ -77,9 +77,16 @@ inline ea_t thunk_target(func_t* f) {
 /** @brief Whether the function @p f only jumps to an imported one */
 inline bool is_import_thunk(func_t* f) { return is_extern(thunk_target(f)); }
 
+/** @brief Where the code a pointer refers to is: the ones to Thumb code are odd
+ */
+inline ea_t code_address(ea_t p) { return is_arm32() ? p & ~ea_t(1) : p; }
+
+/** @brief Reads a vtable slot */
+inline ea_t read_slot(ea_t ea) { return code_address(read_ptr(ea)); }
+
 /** @brief Whether @p ea can be what a vtable slot points to */
 inline bool is_func_target(ea_t ea) {
-	if (PH.id == PLFM_ARM) ea &= ~ea_t(1); // Thumb
+	ea = code_address(ea);
 	const segment_t* s = getseg(ea);
 	if (s == nullptr) return false;
 

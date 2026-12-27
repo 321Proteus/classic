@@ -6,8 +6,18 @@
  */
 #include "scan/classes.hpp"
 #include "trace.hpp"
+#include <set>
 
 namespace classic {
+
+/** @brief The C++ ABI of the binary */
+struct abi_t {
+	bool msvc;
+	/** Constructors and destructors return `this`: MSVC, 32-bit ARM and Apple's
+	 * ARM64. Only constructors and virtual destructors for MSVC */
+	bool returns_this;
+};
+abi_t find_abi(const class_list_t& list);
 
 /** @brief A function that stores a vtable at the start of `this`, what
  * constructors and destructors do */
@@ -21,7 +31,7 @@ struct candidate_t {
 
 class code_t {
 public:
-	explicit code_t(const class_list_t& list);
+	code_t(const class_list_t& list, const abi_t& abi);
 
 	const std::map<ea_t, trace_t>& traces() const { return traces_; }
 	const std::map<ea_t, candidate_t>& candidates() const {
@@ -47,6 +57,7 @@ private:
 		sval_t offset;
 	};
 
+	const abi_t abi_;
 	std::map<ea_t, owner_t> vtables_;
 	std::vector<ea_t> vtable_eas_;
 	std::multimap<ea_t, const class_t*> slots_;
@@ -57,6 +68,8 @@ private:
 	void trace(ea_t function);
 	void add_candidate(ea_t function);
 	void trace_callers();
+	std::set<ea_t> used_results() const;
+	void follow_results();
 	bool forwards_to(ea_t function, ea_t candidate) const;
 };
 

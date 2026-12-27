@@ -1,6 +1,6 @@
 #include "vtable_tree.hpp"
 #include "db/names.hpp"
-#include "db/read.hpp"
+#include "db/segments.hpp"
 #include "scan/sources.hpp"
 #include <algorithm>
 #include <cctype>
@@ -121,7 +121,7 @@ vtable_tree_t::vtable_tree_t(const class_list_t& list) : list_(list) {
 			vtable_node_t node{ &c, vt.offset };
 			node.ea = vt.ea;
 			for (size_t i = 0; i < vt.slots; i++)
-				node.slots.push_back(read_ptr(vt.ea + i * ptr_size()));
+				node.slots.push_back(read_slot(vt.ea + i * ptr_size()));
 			nodes_.emplace(std::make_pair(&c, vt.offset), node);
 		}
 	}

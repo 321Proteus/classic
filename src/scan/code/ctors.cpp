@@ -1,5 +1,5 @@
 #include "ctors.hpp"
-#include "db/read.hpp"
+#include "db/segments.hpp"
 #include <algorithm>
 
 namespace classic {
@@ -25,8 +25,8 @@ struct clues_t {
 class finder_t {
 public:
 	finder_t(const class_list_t& list, const code_t& code,
-		const runtime_t& runtime, bool msvc)
-		: list_(list), code_(code), runtime_(runtime), msvc_(msvc) {}
+		const runtime_t& runtime, const abi_t& abi)
+		: list_(list), code_(code), runtime_(runtime), abi_(abi) {}
 
 	ctors_t run();
 
@@ -34,7 +34,7 @@ private:
 	const class_list_t& list_;
 	const code_t& code_;
 	const runtime_t& runtime_;
-	const bool msvc_;
+	const abi_t abi_;
 	std::map<ea_t, clues_t> clues_;
 
 	/** @brief One candidate calls another on its own object */
@@ -59,7 +59,6 @@ private:
 	bool is_freed_next(const trace_t& t, size_t call) const;
 	void check_caller(ea_t caller, const trace_t& t);
 	void follow_links();
-	bool returns_object(ea_t ea) const;
 	bool only_destroys(ea_t ea, const trace_t& t) const;
 	bool frees_object(const trace_t& t) const;
 	bool is_first_to_free(ea_t ea) const;
@@ -102,13 +101,12 @@ void finder_t::check_calls(ea_t ea, const candidate_t& c) {
 	obj_gues_t found = obj_gues_t::NONE;
 	for (size_t i = 0; i < c.trace->events.size(); i++) {
 		const event_t& e = c.trace->events[i];
-		if (e.kind != event_t::CALL || e.object.kind != value_t::ARG ||
-			e.object.id != 0)
-			continue;
+		if (e.kind != event_t::CALL) continue;
 		const ea_t to = code_.resolve(e.target);
-		if (e.object.off == 0 && i > c.last_store &&
+		if (e.args[0].is_this() && i > c.last_store &&
 			runtime_.deletes.count(to) != 0)
 			found = merge(found, obj_gues_t::DTOR);
+		if (e.object.kind != value_t::ARG || e.object.id != 0) continue;
 
 		const auto callee = code_.candidates().find(to);
 		if (callee == code_.candidates().end() || to == ea) continue;
@@ -134,9 +132,11 @@ void finder_t::check_calls(ea_t ea, const candidate_t& c) {
 bool finder_t::is_freed_next(const trace_t& t, size_t call) const {
 	for (size_t i = call + 1; i < t.events.size(); i++) {
 		const event_t& e = t.events[i];
-		if (e.object == t.events[call].object)
-			return e.kind == event_t::CALL &&
-				   runtime_.deletes.count(code_.resolve(e.target)) != 0;
+		const value_t& object = t.events[call].object;
+		if (e.kind == event_t::CALL && e.args[0] == object &&
+			runtime_.deletes.count(code_.resolve(e.target)) != 0)
+			return true;
+		if (e.object == object) return false;
 	}
 	return false;
 }
@@ -211,28 +211,21 @@ void finder_t::follow_links() {
 	}
 }
 
-/** @brief Whether it returns an object by value: the caller passes the address,
- * as with `this`. Itanium constructors return nothing */
-bool finder_t::returns_object(ea_t ea) const {
-	const trace_t& t = code_.traces().at(ea);
-	return !msvc_ && t.returns_this;
-}
-
 obj_gues_t finder_t::decide(ea_t ea) const {
 	const clues_t& k = clues_.at(ea);
 	const trace_t& t = code_.traces().at(ea);
 	// MSVC virtual destructors return `this`. Other methods may destroy their
 	// object too, like release()
-	if (k.in_slot && msvc_ && !t.returns_this) return obj_gues_t::NONE;
+	if (k.in_slot && abi_.msvc && !t.returns_this()) return obj_gues_t::NONE;
 	if (k.in_own_slot) return obj_gues_t::DTOR;
-	if (returns_object(ea)) return obj_gues_t::NONE;
+	if (!abi_.msvc && t.returns_object) return obj_gues_t::NONE;
 
 	obj_gues_t g = k.strong;
 	if (g == obj_gues_t::NONE && k.callers != obj_gues_t::CONFLICT)
 		g = k.callers;
 	// MSVC constructors return `this`
-	if (g == obj_gues_t::NONE && msvc_)
-		g = t.returns_this ? obj_gues_t::CTOR : obj_gues_t::DTOR;
+	if (g == obj_gues_t::NONE && abi_.msvc)
+		g = t.returns_this() ? obj_gues_t::CTOR : obj_gues_t::DTOR;
 	if (g == obj_gues_t::NONE && t.uses_args) g = obj_gues_t::CTOR;
 	return g == obj_gues_t::CTOR && k.in_slot ? obj_gues_t::NONE : g;
 }
@@ -240,7 +233,7 @@ obj_gues_t finder_t::decide(ea_t ea) const {
 /** @brief Whether it passes `this` to `operator delete` */
 bool finder_t::frees_object(const trace_t& t) const {
 	return std::any_of(t.events.begin(), t.events.end(), [&](const event_t& e) {
-		return e.kind == event_t::CALL && e.object.is_this() &&
+		return e.kind == event_t::CALL && e.args[0].is_this() &&
 			   runtime_.deletes.count(code_.resolve(e.target)) != 0;
 	});
 }
@@ -249,7 +242,7 @@ bool finder_t::frees_object(const trace_t& t) const {
  * Others that do it return something else, or do more */
 bool finder_t::only_destroys(ea_t ea, const trace_t& t) const {
 	return !code_.slot_owners(ea).empty() &&
-		   (msvc_ ? t.returns_this : t.events.size() <= 2);
+		   (abi_.msvc ? t.returns_this() : t.events.size() <= 2);
 }
 
 void finder_t::find_destroyers() {
@@ -319,7 +312,7 @@ bool finder_t::is_first_to_free(ea_t ea) const {
 	for (const class_t* cls : code_.slot_owners(ea)) {
 		for (const vtable_t& vt : cls->vtables) {
 			for (size_t i = 0; i < vt.slots; i++) {
-				const ea_t slot = read_ptr(vt.ea + i * ptr_size());
+				const ea_t slot = read_slot(vt.ea + i * ptr_size());
 				if (slot == ea) break;
 				const auto t = code_.traces().find(slot);
 				if (t != code_.traces().end() && frees_object(t->second))
@@ -337,20 +330,21 @@ void finder_t::add_deleting(ctors_t& out) const {
 
 	for (const auto& [ea, t] : code_.traces()) {
 		if (out.count(ea) != 0 || !only_destroys(ea, t)) continue;
-		if (!msvc_ && !is_first_to_free(ea)) continue;
+		if (!abi_.msvc && !is_first_to_free(ea)) continue;
 
 		const class_t* cls = nullptr;
 		for (const event_t& e : t.events) {
-			if (e.kind != event_t::CALL || !e.object.is_this()) continue;
+			if (e.kind != event_t::CALL) continue;
 
 			const ea_t to = code_.resolve(e.target);
 			const auto dtor = out.find(to);
 
-			if (dtor != out.end() && dtor->second.kind == method_kind_t::DTOR)
+			if (e.object.is_this() && dtor != out.end() &&
+				dtor->second.kind == method_kind_t::DTOR)
 				cls = dtor->second.classes.front();
 
-			else if (runtime_.deletes.count(to) != 0 &&
-					 (cls != nullptr || msvc_ || t.events.size() == 1))
+			else if (e.args[0].is_this() && runtime_.deletes.count(to) != 0 &&
+					 (cls != nullptr || abi_.msvc || t.events.size() == 1))
 				found[ea] = { method_kind_t::DTOR, destroyed_classes(ea, cls),
 					variant_t::DELETING, true };
 		}
@@ -367,12 +361,12 @@ void finder_t::add_thrown(ctors_t& out) const {
 		for (const event_t& e : t.events) {
 			if (e.kind != event_t::CALL ||
 				runtime_.throws.count(code_.resolve(e.target)) == 0 ||
-				e.second.kind != value_t::CONST ||
-				e.third.kind != value_t::CONST)
+				e.args[1].kind != value_t::CONST ||
+				e.args[2].kind != value_t::CONST)
 				continue;
-			const func_t* f = get_func(e.third.off);
-			const class_t* cls = list_.find(ea_t(e.second.off));
-			if (f != nullptr && f->start_ea == ea_t(e.third.off) &&
+			const func_t* f = get_func(e.args[2].off);
+			const class_t* cls = list_.find(ea_t(e.args[1].off));
+			if (f != nullptr && f->start_ea == code_address(e.args[2].off) &&
 				(f->flags & FUNC_THUNK) == 0 && cls != nullptr)
 				found[f->start_ea].insert(cls);
 		}
@@ -406,7 +400,7 @@ bool finder_t::is_sure(ea_t ea, const ctor_t& r) const {
 variant_t finder_t::variant(ea_t ea, bool has_forwarders) const {
 	const bool in_slot = !code_.slot_owners(ea).empty();
 	const bool frees = frees_object(code_.traces().at(ea));
-	if (in_slot && (msvc_ || frees)) return variant_t::DELETING;
+	if (in_slot && (abi_.msvc || frees)) return variant_t::DELETING;
 	return has_forwarders ? variant_t::BASE : variant_t::COMPLETE;
 }
 
@@ -436,7 +430,7 @@ ctors_t finder_t::run() {
 		const obj_gues_t guess = decide(ea);
 		// some other method
 		if (guess != obj_gues_t::CTOR && guess != obj_gues_t::DTOR &&
-			(clues_[ea].in_slot || returns_object(ea)))
+			(clues_[ea].in_slot || (!abi_.msvc && c.trace->returns_object)))
 			continue;
 
 		std::vector<ea_t> functions = c.forwarders;
@@ -465,8 +459,8 @@ ctors_t finder_t::run() {
 } // namespace
 
 ctors_t find_ctors(const class_list_t& list, const code_t& code,
-	const runtime_t& runtime, bool msvc) {
-	return finder_t(list, code, runtime, msvc).run();
+	const runtime_t& runtime, const abi_t& abi) {
+	return finder_t(list, code, runtime, abi).run();
 }
 
 } // namespace classic

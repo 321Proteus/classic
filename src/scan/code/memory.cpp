@@ -64,7 +64,8 @@ runtime_t find_runtime(const code_t& code) {
 
 		for (const event_t& e : t.events) {
 			if (e.kind == event_t::CALL) {
-				if (e.target == BADADDR || object_size(e.object) == 0) continue;
+				if (e.target == BADADDR || object_size(e.args[0]) == 0)
+					continue;
 				const ea_t to = code.resolve(e.target);
 				calls[e.at] = to;
 				news.emplace(to, 0);
@@ -84,7 +85,7 @@ runtime_t find_runtime(const code_t& code) {
 	for (const auto& [ea, c] : code.candidates()) {
 		const event_t& e = c.trace->events.back();
 		if (e.kind != event_t::CALL || e.target == BADADDR ||
-			!e.object.is_this() || code.slot_owners(ea).empty())
+			!e.args[0].is_this() || code.slot_owners(ea).empty())
 			continue;
 
 		const ea_t to = code.resolve(e.target);
@@ -109,10 +110,10 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 	for (const auto& [ea, r] : ctors) {
 		if (r.variant != variant_t::DELETING) continue;
 		for (const event_t& e : code.traces().at(ea).events) {
-			if (e.kind != event_t::CALL || !e.object.is_this() ||
+			if (e.kind != event_t::CALL || !e.args[0].is_this() ||
 				runtime.deletes.count(code.resolve(e.target)) == 0)
 				continue;
-			if (const asize_t size = object_size(e.second); size != 0)
+			if (const asize_t size = object_size(e.args[1]); size != 0)
 				for (const class_t* cls : code.slot_owners(ea))
 					freed[cls].insert(size);
 		}
@@ -130,7 +131,7 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 
 			if (e.kind == event_t::CALL) {
 				const ea_t to = code.resolve(e.target);
-				if (const asize_t size = object_size(e.object);
+				if (const asize_t size = object_size(e.args[0]);
 					size != 0 && runtime.news.count(to) != 0)
 					objects[e.at].size = size;
 

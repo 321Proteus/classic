@@ -7,4 +7,7 @@ target_sources(classic PRIVATE
     scan_code.cpp
     trace.cpp
     trace.hpp
+    trace_arm.cpp
+    trace_x86.cpp
+    tracer.hpp
 )

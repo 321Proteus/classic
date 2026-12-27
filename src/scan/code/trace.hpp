@@ -40,16 +40,32 @@ struct event_t {
 	kind_t kind;
 	ea_t at;
 	ea_t target;	/**< The vtable stored or the function called, or BADADDR */
-	value_t object; /**< Where the vtable goes, or the first argument */
-	value_t second = {}, third = {}; /**< The next arguments */
+	value_t object; /**< Where the vtable goes, or `this` of the call */
+	/** What a function that isn't a method gets. The first is the same as
+	 * `object`, except in 32-bit Windows code */
+	value_t args[3] = {};
+};
+
+struct return_t {
+	value_t value;
+	bool from_tail_call; /**< It is what the function called last returns */
 };
 
 /** @brief What a function does, in the order of execution */
 struct trace_t {
 	std::vector<event_t> events;
-	bool returns_this = false;	/**< On every path */
-	bool returns_other = false; /**< Something else on some path */
-	bool uses_args = false;		/**< Any but the first one */
+	std::vector<return_t> returns;
+	bool uses_args = false; /**< Any but the first one */
+	/** It returns an object by value. the caller passes the address for it,
+	 * like `this`, and gets it back. Unknown for 32-bit ARM, and never on
+	 * ARM64, where the address isn't in the place of the first argument */
+	bool returns_object = false;
+
+	/** @brief Whether every path returns `this`, except for those that end
+	 * with a call of another function */
+	bool returns_this() const;
+	/** @brief Whether every path does */
+	bool always_returns_this() const;
 };
 
 /** @brief Whether the code of this database can be traced */

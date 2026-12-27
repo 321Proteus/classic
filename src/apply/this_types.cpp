@@ -10,6 +10,7 @@
 #include <hexrays.hpp>
 #include <intel.hpp>
 #include <name.hpp>
+#include <optional>
 
 namespace classic {
 
@@ -49,12 +50,30 @@ bool has_symbol(ea_t ea) {
 	return !has_auto_name(get_flags(ea)) && !demangle(get_name(ea)).empty();
 }
 
-/** @brief The variable for the first argument */
-lvar_locator_t first_argument(ea_t function) {
-	const int reg = inf_get_filetype() == f_PE ? R_cx : R_di;
-	vdloc_t location;
-	location.set_reg1(reg2mreg(reg));
-	return lvar_locator_t(location, function);
+/** @brief The register with `this`. 32-bit x86 code has it on the stack, except
+ * on Windows, and only the decompiler knows where such a variable is */
+std::optional<int> this_register() {
+	constexpr int X0 = 129; // R0 is 0
+	if (PH.id == PLFM_ARM) return inf_is_64bit() ? X0 : 0;
+	if (PH.id != PLFM_386) return {};
+	if (inf_get_filetype() == f_PE) return R_cx;
+	return inf_is_64bit() ? std::optional<int>(R_di) : std::nullopt;
+}
+
+/** @brief Whether the first argument may be the address for an object the
+ * method returns. 32-bit ARM code doesn't tell it from `this` */
+bool may_return_object(func_t* f) {
+	const trace_t t = trace_function(f, {});
+	return t.returns_object || (is_arm32() && t.returns_this());
+}
+
+/** @brief Constructors and destructors, those return nothing or `this` */
+std::set<ea_t> find_special(const class_list_t& list) {
+	std::set<ea_t> out;
+	for (const class_t& c : list.classes)
+		for (const method_t& m : c.methods)
+			if (m.kind != method_kind_t::METHOD && m.sure) out.insert(m.ea);
+	return out;
 }
 
 bool is_typed(ea_t function, const lvar_locator_t& variable) {
@@ -70,9 +89,13 @@ bool is_typed(ea_t function, const lvar_locator_t& variable) {
 
 void set_this_types(const class_list_t& list, const vtable_tree_t& vtables,
 	const std::set<const class_t*>& classes) {
-	if (!is_x64() || !init_hexrays_plugin()) return;
+	const std::optional<int> reg = this_register();
+	if (!reg || !can_trace() || !init_hexrays_plugin()) return;
+	vdloc_t location;
+	location.set_reg1(reg2mreg(*reg));
 
 	const bool msvc = is_msvc(list);
+	const std::set<ea_t> special = find_special(list);
 	size_t typed = 0, shared = 0;
 	for (const auto& [ea, cls] : find_owners(list, vtables)) {
 		if (cls == nullptr) {
@@ -84,12 +107,10 @@ void set_this_types(const class_list_t& list, const vtable_tree_t& vtables,
 			(f->flags & (FUNC_LIB | FUNC_THUNK)) != 0 || is_userti(ea) ||
 			has_symbol(ea))
 			continue;
-		// Itanium: what returns an object by value gets the address for it
-		// first, and returns that
-		if (!msvc && trace_function(f, {}).returns_this) continue;
+		if (!msvc && special.count(ea) == 0 && may_return_object(f)) continue;
 
 		lvar_saved_info_t info;
-		info.ll = first_argument(ea);
+		info.ll = lvar_locator_t(location, ea);
 		info.name = "this";
 		tinfo_t type;
 		if (is_typed(ea, info.ll) ||

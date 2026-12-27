@@ -1,6 +1,7 @@
 #include "code.hpp"
 #include "db/read.hpp"
 #include "db/segments.hpp"
+#include "scan/sources.hpp"
 #include <xref.hpp>
 
 namespace classic {
@@ -28,13 +29,19 @@ template <class F> void for_users(ea_t ea, const F& use, bool direct = true) {
 
 } // namespace
 
-code_t::code_t(const class_list_t& list) {
+abi_t find_abi(const class_list_t& list) {
+	const bool msvc = is_msvc(list);
+	const bool apple_arm64 = PH.id == PLFM_ARM && inf_get_filetype() == f_MACHO;
+	return { msvc, msvc || is_arm32() || apple_arm64 };
+}
+
+code_t::code_t(const class_list_t& list, const abi_t& abi) : abi_(abi) {
 	const int psz = ptr_size();
 	for (const class_t& c : list.classes) {
 		for (const vtable_t& vt : c.vtables) {
 			vtables_.emplace(vt.ea, owner_t{ &c, vt.offset });
 			for (size_t i = 0; i < vt.slots; i++)
-				slots_.emplace(read_ptr(vt.ea + i * psz), &c);
+				slots_.emplace(read_slot(vt.ea + i * psz), &c);
 		}
 	}
 	for (const auto& [ea, owner] : vtables_)
@@ -52,9 +59,11 @@ code_t::code_t(const class_list_t& list) {
 		}
 	}
 
+	follow_results();
 	for (const auto& [ea, t] : traces_)
 		add_candidate(ea);
 	trace_callers();
+	follow_results();
 }
 
 bool code_t::is_primary(ea_t ea) const {
@@ -111,13 +120,91 @@ void code_t::add_candidate(ea_t function) {
 /**
  * Itanium compilers make two constructors, for whole objects and for bases, and
  * the first often only calls the second. A function that returns an object
- * looks the same, but returns its address too
+ * looks the same. If the tracer can't tell, it is one that passes other
+ * arguments than it got
  */
 bool code_t::forwards_to(ea_t function, ea_t candidate) const {
 	const trace_t& t = traces_.at(function);
-	return inf_get_filetype() != f_PE && t.events.size() == 1 &&
-		   t.events[0].kind == event_t::CALL && t.events[0].object.is_this() &&
-		   resolve(t.events[0].target) == candidate && !t.returns_this;
+	if (inf_get_filetype() == f_PE || t.events.size() != 1) return false;
+	const event_t& e = t.events[0];
+	if (e.kind != event_t::CALL || !e.object.is_this() ||
+		resolve(e.target) != candidate)
+		return false;
+
+	if (t.returns_object) return false;
+	if (!is_arm32()) return true;
+	for (size_t i = 1; i < qnumber(e.args); i++)
+		if (e.args[i] != value_t{ value_t::ARG, i, 0 }) return false;
+	return true;
+}
+
+/** @brief The functions called on `this` whose result is an object too */
+std::set<ea_t> code_t::used_results() const {
+	std::set<ea_t> out;
+	for (const auto& [ea, t] : traces_) {
+		std::map<ea_t, ea_t> calls; // by the address, the function
+		for (const event_t& e : t.events) {
+			if (e.object.kind == value_t::RESULT)
+				if (const auto it = calls.find(e.object.id); it != calls.end())
+					out.insert(it->second);
+			if (e.kind != event_t::CALL || !e.object.is_this()) continue;
+			const ea_t to = resolve(e.target);
+			if (function_at(to) == to && !is_extern(to)) calls[e.at] = to;
+		}
+	}
+	return out;
+}
+
+/** @brief Functions that return their first argument, such as constructors in
+ * some ABIs: what they return is the object they were called on */
+void code_t::follow_results() {
+	constexpr int MAX_ROUNDS = 8; // a function may return what another does
+
+	if (abi_.returns_this && !abi_.msvc) {
+		for (const ea_t ea : used_results())
+			trace(ea);
+	}
+
+	std::set<ea_t> known;
+	for (int i = 0; i < MAX_ROUNDS; i++) {
+		const size_t count = known.size();
+		for (const auto& [ea, t] : traces_) {
+			if (t.always_returns_this()) known.insert(ea);
+		}
+
+		if (known.size() == count) return;
+
+		for (auto& [ea, t] : traces_) {
+			std::map<ea_t, value_t> results; // by the address of the call
+			auto follow = [&](value_t& v) {
+				if (v.kind != value_t::RESULT) return;
+
+				const auto it = results.find(v.id);
+				if (it == results.end()) return;
+
+				const sval_t off = v.off;
+				v = it->second;
+				v.off += off;
+			};
+
+			for (event_t& e : t.events) {
+				follow(e.object);
+				for (value_t& v : e.args)
+					follow(v);
+
+				if (e.kind == event_t::CALL &&
+					e.object.kind != value_t::UNKNOWN &&
+					known.count(resolve(e.target)) != 0)
+					results[e.at] = e.object;
+			}
+			// elsewhere it is a coincidence, and would make a constructor look
+			// like a function that returns an object
+			if (!abi_.returns_this) continue;
+
+			for (return_t& r : t.returns)
+				follow(r.value);
+		}
+	}
 }
 
 void code_t::add_callers(ea_t function, bool only_virtual) {
@@ -152,6 +239,7 @@ void code_t::trace_callers() {
 				pending.push_back({ f, call.candidate });
 				continue;
 			}
+
 			trace(f);
 			if (candidates_.count(f) == 0 && forwards_.count(f) == 0 &&
 				forwards_to(f, call.candidate)) {
