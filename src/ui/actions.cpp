@@ -1,4 +1,5 @@
 #include "actions.hpp"
+#include "apply/class_types.hpp"
 #include "apply/method_names.hpp"
 #include "class_list.hpp"
 #include "db/names.hpp"
@@ -11,6 +12,7 @@ namespace classic {
 namespace {
 
 constexpr char MARK_LIBRARY[] = "classic:mark_library";
+constexpr char CREATE_TYPES[] = "classic:create_types";
 constexpr char NAME_METHODS[] = "classic:name_methods";
 constexpr char SETTINGS[] = "classic:settings";
 
@@ -75,6 +77,19 @@ struct name_methods_t : public action_handler_t {
 	}
 };
 
+struct create_types_t : public action_handler_t {
+	int idaapi activate(action_activation_ctx_t* ctx) override {
+		const class_list_t* list = all_classes(*ctx);
+		if (list == nullptr) return 0;
+		create_class_types(*list, selected_classes(*ctx));
+		return 1;
+	}
+
+	action_state_t idaapi update(action_update_ctx_t* ctx) override {
+		return selected_classes(*ctx).empty() ? AST_DISABLE : AST_ENABLE;
+	}
+};
+
 struct settings_action_t : public action_handler_t {
 	int idaapi activate(action_activation_ctx_t*) override {
 		show_settings();
@@ -88,6 +103,7 @@ struct settings_action_t : public action_handler_t {
 
 mark_library_t mark_library;
 name_methods_t name_methods_action;
+create_types_t create_types;
 settings_action_t settings_action;
 
 } // namespace
@@ -101,6 +117,11 @@ void register_actions(plugmod_t* owner) {
 		"Name those with good evidence in all classes, preserving the already "
 		"existing labels",
 		-1));
+	register_action(ACTION_DESC_LITERAL_PLUGMOD(CREATE_TYPES,
+		"Create class types", &create_types, owner, nullptr,
+		"Create the types of the selected classes and their vtables, and use "
+		"them in their methods",
+		-1));
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(SETTINGS, "Classes...",
 		&settings_action, owner, nullptr,
 		"Choose which classes Classic treats as library classes", -1));
@@ -110,11 +131,13 @@ void register_actions(plugmod_t* owner) {
 void unregister_actions() {
 	unregister_action(MARK_LIBRARY);
 	unregister_action(NAME_METHODS);
+	unregister_action(CREATE_TYPES);
 	detach_action_from_menu("Options/Classes...", SETTINGS);
 	unregister_action(SETTINGS);
 }
 
 void attach_class_actions(TWidget* widget) {
+	attach_action_to_popup(widget, nullptr, CREATE_TYPES);
 	attach_action_to_popup(widget, nullptr, NAME_METHODS);
 	attach_action_to_popup(widget, nullptr, MARK_LIBRARY);
 }

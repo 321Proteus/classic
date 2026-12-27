@@ -16,10 +16,13 @@ void show_classes(class_list_t list);
 void refresh_classes();
 
 struct selected_class_t {
-	qstring name;	 /**< Empty if no class is selected */
+	qstring name;	 /**< Empty if not one class is selected */
 	qstring library; /**< Why it is a library class, or empty */
 };
 selected_class_t selected_class(const action_ctx_base_t& ctx);
+
+/** @brief The selected classes, without candidates */
+std::vector<const class_t*> selected_classes(const action_ctx_base_t& ctx);
 
 /** @brief All the classes, null if the list isn't the current window */
 const class_list_t* all_classes(const action_ctx_base_t& ctx);

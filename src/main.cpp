@@ -1,3 +1,4 @@
+#include "apply/class_types.hpp"
 #include "apply/method_names.hpp"
 #include "util/log.hpp"
 #include "scan/scan.hpp"
@@ -23,9 +24,10 @@ public:
 	~classic_plugin_t() override { classic::unregister_actions(); }
 
 	/** @param arg for scripts, instead of showing the classes: REPORT prints
-	 * them, NAME names their constructors and destructors */
+	 * them, NAME names their constructors and destructors, TYPES creates the
+	 * types of all */
 	bool idaapi run(size_t arg) override {
-		constexpr size_t REPORT = 1, NAME = 2;
+		constexpr size_t REPORT = 1, NAME = 2, TYPES = 3;
 
 		if (!auto_is_ok())
 			cl_log("IDA is still analyzing the file, some classes may be "
@@ -35,7 +37,12 @@ public:
 		if (arg == REPORT) classic::print_report(list);
 		else if (arg == NAME)
 			classic::name_methods(list);
-		else
+		else if (arg == TYPES) {
+			std::vector<const classic::class_t*> all;
+			for (const classic::class_t& c : list.classes)
+				all.push_back(&c);
+			classic::create_class_types(list, all);
+		} else
 			classic::show_classes(std::move(list));
 		return true;
 	}

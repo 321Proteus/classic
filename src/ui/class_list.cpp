@@ -84,10 +84,11 @@ row_t candidate_row(const vtable_t& vt) {
 }
 
 /** @brief IDA deletes it when its window is closed */
-class class_chooser_t : public chooser_t {
+class class_chooser_t : public chooser_multi_t {
 public:
 	explicit class_chooser_t(class_list_t list)
-		: chooser_t(CH_CAN_REFRESH, qnumber(WIDTHS), WIDTHS, HEADER, TITLE),
+		: chooser_multi_t(
+			  CH_CAN_REFRESH, qnumber(WIDTHS), WIDTHS, HEADER, TITLE),
 		  list_(std::move(list)) {
 		icon = plugin_icon();
 		for (const class_t& c : list_.classes)
@@ -107,23 +108,31 @@ public:
 
 	ea_t idaapi get_ea(size_t n) const override { return row(n).ea; }
 
-	cbret_t idaapi enter(size_t n) override {
-		if (row(n).ea != BADADDR) jumpto(row(n).ea);
-		return cbret_t();
+	cbres_t idaapi enter(sizevec_t* selection) override {
+		if (!selection->empty() && row((*selection)[0]).ea != BADADDR)
+			jumpto(row((*selection)[0]).ea);
+		return NOTHING_CHANGED;
 	}
 
-	cbret_t idaapi refresh(ssize_t n) override {
-		const size_t selected =
-			n >= 0 && size_t(n) < shown_.size() ? shown_[n] : 0;
+	cbres_t idaapi refresh(sizevec_t* selection) override {
+		std::vector<size_t> selected;
+		for (const size_t n : *selection)
+			if (n < shown_.size()) selected.push_back(shown_[n]);
 		filter();
-		// the same class, or the next one if it is hidden now
-		const auto it =
-			std::lower_bound(shown_.begin(), shown_.end(), selected);
-		return cbret_t(it == shown_.end() ? ssize_t(shown_.size()) - 1
-										  : it - shown_.begin());
+
+		// the same classes, or the next ones if they are hidden now
+		selection->clear();
+		for (const size_t r : selected) {
+			const auto it = std::lower_bound(shown_.begin(), shown_.end(), r);
+			if (it != shown_.end()) selection->add_unique(it - shown_.begin());
+		}
+		return ALL_CHANGED;
 	}
 
 	const class_list_t& classes() const { return list_; }
+
+	/** @brief Null for a candidate */
+	const class_t* class_at(size_t n) const { return row(n).cls; }
 
 	selected_class_t get_class(size_t n) const {
 		const class_t* c = row(n).cls;
@@ -178,9 +187,20 @@ const class_list_t* all_classes(const action_ctx_base_t& ctx) {
 	return list == nullptr ? nullptr : &list->classes();
 }
 
+std::vector<const class_t*> selected_classes(const action_ctx_base_t& ctx) {
+	std::vector<const class_t*> out;
+	const class_chooser_t* list = chooser_of(ctx);
+	if (list == nullptr) return out;
+
+	for (const size_t n : ctx.chooser_selection)
+		if (n < list->get_count() && list->class_at(n) != nullptr)
+			out.push_back(list->class_at(n));
+	return out;
+}
+
 selected_class_t selected_class(const action_ctx_base_t& ctx) {
 	const class_chooser_t* list = chooser_of(ctx);
-	if (list == nullptr || ctx.chooser_selection.empty()) return {};
+	if (list == nullptr || ctx.chooser_selection.size() != 1) return {};
 
 	const size_t n = ctx.chooser_selection[0];
 	return n < list->get_count() ? list->get_class(n) : selected_class_t();

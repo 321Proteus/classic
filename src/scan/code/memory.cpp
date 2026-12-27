@@ -164,6 +164,20 @@ std::map<const class_t*, asize_t> find_sizes(const class_list_t& list,
 	for (const sizes_t* sizes : { &freed, &allocated }) // the first is safer
 		for (const auto& [cls, s] : *sizes)
 			if (s.size() == 1) out.emplace(cls, *s.begin());
+
+	// The memory may be of a struct that starts with such an object. Then it is
+	// larger than those of derived classes
+	for (const class_t& c : list.classes) {
+		const auto it = out.find(&c);
+		const asize_t size = it != out.end() ? it->second : c.size;
+		if (size == 0) continue;
+
+		for (const base_t& b : c.bases) {
+			const auto base = out.find(list.find_base(b));
+			if (base != out.end() && base->second > size) out.erase(base);
+		}
+	}
+
 	return out;
 }
 
