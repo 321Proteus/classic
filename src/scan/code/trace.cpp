@@ -449,7 +449,7 @@ trace_t tracer_t::run() {
 
 } // namespace
 
-bool can_trace() { return PH.id == PLFM_386 && inf_is_64bit(); }
+bool can_trace() { return is_x64(); }
 
 trace_t trace_function(func_t* f, const std::vector<ea_t>& vtables) {
 	return tracer_t(f, vtables).run();

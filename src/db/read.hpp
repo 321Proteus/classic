@@ -7,11 +7,15 @@
 #include <pro.h>
 #include <bytes.hpp>
 #include <ida.hpp>
+#include <idp.hpp>
 
 namespace classic {
 
 /** @brief Pointer size of the database, 4 or 8 */
 inline int ptr_size() { return inf_is_64bit() ? 8 : 4; }
+
+/** @brief Whether the database has 64-bit Intel code */
+inline bool is_x64() { return PH.id == PLFM_386 && inf_is_64bit(); }
 
 inline ea_t read_ptr(ea_t ea) {
 	return ptr_size() == 8 ? ea_t(get_qword(ea)) : ea_t(get_dword(ea));
