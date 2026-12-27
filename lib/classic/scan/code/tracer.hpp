@@ -75,6 +75,11 @@ protected:
 	void store(const value_t& address, const value_t& v);
 	void store_vector(const value_t& address, const vector_t& v, int size);
 
+	void add_access(const value_t& address, op_dtype_t type) {
+		if (address.kind == value_t::ARG && address.id == 0)
+			out_.accesses.push_back({ address.off, type });
+	}
+
 	/** @brief The address in the stack pointer before insn_ */
 	value_t stack_pointer() const;
 	/** @brief Whether insn_ leaves the function for @p to */

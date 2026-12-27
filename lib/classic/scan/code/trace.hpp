@@ -8,6 +8,7 @@
  */
 #include <pro.h>
 #include <funcs.hpp>
+#include <ua.hpp>
 #include <vector>
 
 namespace classic {
@@ -51,9 +52,17 @@ struct return_t {
 	bool from_tail_call; /**< It is what the function called last returns */
 };
 
+/** @brief Memory used at an offset from the first argument. Stores of numbers
+ * are left out */
+struct access_t {
+	sval_t offset;
+	op_dtype_t type;
+};
+
 /** @brief What a function does, in the order of execution */
 struct trace_t {
 	std::vector<event_t> events;
+	std::vector<access_t> accesses;
 	std::vector<return_t> returns;
 	bool uses_args = false; /**< Any but the first one */
 	/** It returns an object by value. the caller passes the address for it,

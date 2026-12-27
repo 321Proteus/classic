@@ -85,6 +85,7 @@ private:
 	void call(const op_t& target, bool is_jump);
 	bool call_helper(ea_t to);
 	void check_args();
+	void add_accesses();
 
 	/** @brief The address a memory operand refers to */
 	value_t address(const op_t& x) const {
@@ -185,6 +186,26 @@ void x86_tracer_t::check_args() {
 				(used && at.kind == value_t::STACK && is_arg(load(at))))
 				out_.uses_args = true;
 		}
+	}
+}
+
+void x86_tracer_t::add_accesses() {
+	if (insn_.itype == NN_lea || insn_.itype == NN_nop ||
+		(insn_.itype == NN_mov && value(insn_.Op2).kind == value_t::CONST))
+		return;
+
+	for (const op_t& x : insn_.ops) {
+		if (x.type != o_phrase && x.type != o_displ) continue;
+		// IDA has only the size of SSE operands. The names tell the rest, such
+		// as `addss` and `vaddsd`
+		op_dtype_t type = x.dtype;
+		const qstring name = insn_.get_canon_mnem(PH);
+		if (name.find("cvtsi") == qstring::npos) { // from integers
+			if (name.ends_with("ss")) type = dt_float;
+			if (name.ends_with("sd")) type = dt_double;
+		}
+
+		add_access(address(x), type);
 	}
 }
 
@@ -349,6 +370,7 @@ void x86_tracer_t::step() {
 	sp = stack_pointer();
 
 	check_args();
+	add_accesses();
 	switch (insn_.itype) {
 	case NN_call:
 	case NN_callfi:

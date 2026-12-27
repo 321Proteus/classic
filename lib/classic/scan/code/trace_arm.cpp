@@ -70,6 +70,7 @@ private:
 	void transfer(bool is_load, int count);
 	void transfer_list(bool is_load);
 	void check_args();
+	void add_accesses();
 
 	/** @brief The index of a register in the state, or -1 */
 	int gpr(int r) const {
@@ -177,6 +178,26 @@ void arm_tracer_t::check_args() {
 		if (is_reg ? (feature & USES[i]) != 0 && !is_copy && is_arg(x.reg)
 				   : (x.type == o_phrase || x.type == o_displ) && is_arg(x.reg))
 			out_.uses_args = true;
+	}
+}
+
+void arm_tracer_t::add_accesses() {
+	if (insn_.itype == ARM_prfm) return;
+	const bool is_store = insn_.itype == ARM_str || insn_.itype == ARM_stur ||
+						  insn_.itype == ARM_stp;
+	for (int i = 0; i < UA_MAXOP; i++) {
+		const op_t& x = insn_.ops[i];
+		if (x.type != o_phrase && x.type != o_displ) continue;
+
+		// floating point registers may have integers too
+		op_dtype_t type = x.dtype;
+		if (type == dt_float) type = dt_dword;
+		if (type == dt_double) type = dt_qword;
+
+		const int count = i == 2 ? 2 : 1; // registers before the address
+		for (int n = 0; n < count; n++)
+			if (!is_store || value(insn_.ops[n]).kind != value_t::CONST)
+				add_access(shifted(address(x), n * size_of(x)), type);
 	}
 }
 
@@ -312,6 +333,7 @@ bool arm_tracer_t::step_vector() {
 void arm_tracer_t::step() {
 	st_.regs[sp_] = stack_pointer();
 	check_args();
+	add_accesses();
 
 	const bool is_return = is_ret_insn(insn_);
 	const bool is_call = has_insn_feature(insn_.itype, CF_CALL);

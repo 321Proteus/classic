@@ -7,6 +7,7 @@
 #include <pro.h>
 #include <deque>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace classic {
@@ -117,10 +118,14 @@ public:
 	bool is_ambiguous(const qstring& name) const;
 	/** @brief Whether @p base is an ancestor of @p cls */
 	bool derives_from(const class_t& cls, const class_t& base) const;
+	/** @brief Whether @p cls or an ancestor has a virtual base */
+	bool has_virtual_bases(const class_t& cls) const;
 	/** @brief The class @p base refers to, null if unknown */
 	const class_t* find_base(const base_t& base) const;
 
 private:
+	std::set<const class_t*> ancestors(const class_t& cls) const;
+
 	std::map<ea_t, class_t*> by_typeinfo_;
 	std::map<qstring, class_t*> by_name_; /**< Null if ambiguous */
 };

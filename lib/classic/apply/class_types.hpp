@@ -15,9 +15,9 @@ qstring type_name(const class_t& c);
 qstring vtable_type_name(const vtable_node_t& node);
 
 /**
- * @brief Makes `Class` and `Class_vtbl` for @p classes and their bases, in the
- * folder "Classic", and sets the type of `this` in their methods. Types that
- * already exist stay as they are
+ * @brief Makes `Class`, with the fields its methods use, and `Class_vtbl` for
+ * @p classes and their bases, in the folder "Classic", and sets the type of
+ * `this` in their methods. Types that already exist stay as they are
  */
 void create_class_types(
 	const class_list_t& list, const std::vector<const class_t*>& classes);

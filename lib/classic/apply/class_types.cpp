@@ -2,6 +2,7 @@
 #include "classic/db/read.hpp"
 #include "classic/scan/library.hpp"
 #include "classic/scan/sources.hpp"
+#include "fields.hpp"
 #include "methods/this_types.hpp"
 #include "classic/util/log.hpp"
 #include <algorithm>
@@ -33,14 +34,31 @@ void add_member(udt_type_data_t& udt, const qstring& name, const tinfo_t& type,
 	m.tafld_bits = flags;
 }
 
-/** @brief Fills the space between @p from and @p to */
-void add_gap(udt_type_data_t& udt, asize_t from, asize_t to) {
+/** @brief Fills the space between @p from and @p to with bytes */
+void add_bytes(udt_type_data_t& udt, asize_t from, asize_t to) {
 	if (from >= to) return;
 	tinfo_t bytes;
 	bytes.create_array(tinfo_t(BT_INT8 | BTMT_CHAR), uint32(to - from));
 	qstring name;
 	name.sprnt("gap%" FMT_EA "X", from);
 	add_member(udt, name, bytes, from);
+}
+
+/** @brief Adds the @p fields between @p from and @p to, and bytes for the space
+ * before each
+ * @param from moves to the end of the last one */
+void add_fields(
+	udt_type_data_t& udt, const fields_t& fields, asize_t& from, asize_t to) {
+	for (auto it = fields.lower_bound(from); it != fields.end(); it++) {
+		const auto& [offset, type] = *it;
+		const asize_t end = offset + type.get_size();
+		if (end > to) break;
+		add_bytes(udt, from, offset);
+		qstring name;
+		name.sprnt("field_%" FMT_EA "X", offset);
+		add_member(udt, name, type, offset);
+		from = end;
+	}
 }
 
 /** @brief Moves types from the top folder into @p path */
@@ -61,7 +79,7 @@ void move_types(const std::vector<uint32>& ordinals, const char* path) {
 class builder_t {
 public:
 	builder_t(const class_list_t& list, const vtable_tree_t& vtables)
-		: list_(list), vtables_(vtables),
+		: list_(list), vtables_(vtables), fields_(find_fields(list, vtables)),
 		  library_(find_library(list, load_settings())) {
 		for (const class_t& c : list.classes)
 			add_limits(c);
@@ -83,6 +101,7 @@ public:
 private:
 	const class_list_t& list_;
 	const vtable_tree_t& vtables_;
+	const std::map<const class_t*, fields_t> fields_;
 	const library_t library_;
 	std::map<const class_t*, asize_t> sizes_;
 	/** The space classes have as a base. It may be smaller than an object:
@@ -95,23 +114,23 @@ private:
 	bool save(const class_t& c, const qstring& name, udt_type_data_t& udt);
 	void declare(const qstring& name) const;
 	asize_t size_as_base(const tinfo_t& type) const;
-	void add_bases(const class_t& c, udt_type_data_t& udt, asize_t end);
+	void add_members(const class_t& c, udt_type_data_t& udt, asize_t end);
 	void build_vtable(const vtable_node_t& node);
 };
 
-/** @brief Limits the bases of @p c to the space up to the next base */
+/** @brief Limits the bases of @p c to the space up to the next base, or the end
+ */
 void builder_t::add_limits(const class_t& c) {
 	for (const base_t& b : c.bases) {
 		const class_t* base = list_.find_base(b);
 		if (b.is_virtual || b.offset == UNKNOWN_OFFSET || base == nullptr)
 			continue;
-		for (const base_t& next : c.bases) {
-			if (next.offset == UNKNOWN_OFFSET || next.offset <= b.offset)
-				continue;
-			const asize_t space = next.offset - b.offset;
-			const auto [it, is_new] = limits_.emplace(base, space);
-			if (!is_new) it->second = std::min(it->second, space);
-		}
+		asize_t& space = limits_.emplace(base, BADSIZE).first->second;
+		if (sval_t(c.size) > b.offset)
+			space = std::min(space, c.size - b.offset);
+		for (const base_t& next : c.bases)
+			if (next.offset != UNKNOWN_OFFSET && next.offset > b.offset)
+				space = std::min(space, asize_t(next.offset - b.offset));
 	}
 }
 
@@ -158,13 +177,18 @@ bool builder_t::save(
 	return true;
 }
 
-/** @brief Adds the direct bases, and the space before each. Virtual ones aren't
- * part of a class: where they are depends on the class of the whole object
+/** @brief Adds the direct bases, and the fields between them. Virtual ones
+ * aren't part of a class: where they are depends on the class of the whole
+ * object
  * @param end of the members in @p udt */
-void builder_t::add_bases(const class_t& c, udt_type_data_t& udt, asize_t end) {
-	asize_t own_size = c.size;
+void builder_t::add_members(
+	const class_t& c, udt_type_data_t& udt, asize_t end) {
+	asize_t space = c.size != 0 ? c.size : BADSIZE;
 	if (const auto it = limits_.find(&c); it != limits_.end())
-		own_size = std::min(own_size, it->second);
+		space = std::min(space, it->second);
+	fields_t fields;
+	if (const auto it = fields_.find(&c); it != fields_.end())
+		fields = it->second;
 
 	struct part_t {
 		asize_t offset, size;
@@ -184,13 +208,14 @@ void builder_t::add_bases(const class_t& c, udt_type_data_t& udt, asize_t end) {
 
 	for (size_t i = 0; i < parts.size(); i++) {
 		const part_t& p = parts[i];
-		asize_t limit = own_size != 0 ? own_size : BADSIZE;
+		asize_t limit = space;
 		if (i + 1 < parts.size()) limit = std::min(limit, parts[i + 1].offset);
 		if (p.offset < end || p.offset + p.size > limit) {
 			if (p.size > 1) misfits_++; // an empty class takes no space
 			continue;
 		}
-		add_gap(udt, end, p.offset);
+		add_fields(udt, fields, end, p.offset);
+		add_bytes(udt, end, p.offset);
 		tinfo_t type;
 		type.get_named_type(get_idati(), type_name(*p.cls).c_str());
 		qstring name;
@@ -198,7 +223,8 @@ void builder_t::add_bases(const class_t& c, udt_type_data_t& udt, asize_t end) {
 		add_member(udt, name, type, p.offset, TAFLD_BASECLASS);
 		end = p.offset + p.size;
 	}
-	add_gap(udt, end, own_size);
+	add_fields(udt, fields, end, space);
+	if (c.size != 0) add_bytes(udt, end, space);
 }
 
 void builder_t::build_vtable(const vtable_node_t& node) {
@@ -256,7 +282,7 @@ asize_t builder_t::build(const class_t& c) {
 	}
 
 	udt_type_data_t udt;
-	add_bases(c, udt, 0);
+	add_members(c, udt, 0);
 	// the pointer to the vtable may be in the base at the start
 	const vtable_node_t* vtable = vtables_.find(&c, 0);
 	const bool in_base = !udt.empty() && udt[0].is_baseclass() &&
@@ -270,7 +296,7 @@ asize_t builder_t::build(const class_t& c) {
 		ptr.get_named_type(get_idati(), vtable_name.c_str());
 		ptr.create_ptr(ptr);
 		add_member(udt, VTBL_MEMNAME, ptr, 0, TAFLD_VFTABLE);
-		add_bases(c, udt, ptr_size());
+		add_members(c, udt, ptr_size());
 	}
 	udt.taudt_bits |= TAUDT_CPPOBJ;
 	if (udt.empty()) return 0; // nothing is known about it

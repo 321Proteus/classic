@@ -1,5 +1,5 @@
 #include "classes.hpp"
-#include <set>
+#include <algorithm>
 
 namespace classic {
 
@@ -43,9 +43,9 @@ const class_t* class_list_t::find_base(const base_t& base) const {
 	return it == by_name_.end() ? nullptr : it->second;
 }
 
-bool class_list_t::derives_from(const class_t& cls, const class_t& base) const {
+std::set<const class_t*> class_list_t::ancestors(const class_t& cls) const {
 	std::vector<const class_t*> pending{ &cls };
-	std::set<const class_t*> seen;
+	std::set<const class_t*> out;
 
 	while (!pending.empty()) {
 		const class_t* c = pending.back();
@@ -53,12 +53,24 @@ bool class_list_t::derives_from(const class_t& cls, const class_t& base) const {
 
 		for (const base_t& b : c->bases) {
 			const class_t* p = find_base(b);
-			if (p == &base) return true;
-			if (p != nullptr && seen.insert(p).second) pending.push_back(p);
+			if (p != nullptr && out.insert(p).second) pending.push_back(p);
 		}
 	}
 
-	return false;
+	return out;
+}
+
+bool class_list_t::derives_from(const class_t& cls, const class_t& base) const {
+	return ancestors(cls).count(&base) != 0;
+}
+
+bool class_list_t::has_virtual_bases(const class_t& cls) const {
+	std::set<const class_t*> all = ancestors(cls);
+	all.insert(&cls);
+	return std::any_of(all.begin(), all.end(), [](const class_t* c) {
+		return std::any_of(c->bases.begin(), c->bases.end(),
+			[](const base_t& b) { return b.is_virtual; });
+	});
 }
 
 class_t& class_list_t::add(ea_t typeinfo, const qstring& name) {
