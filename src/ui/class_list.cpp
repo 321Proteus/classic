@@ -1,8 +1,8 @@
 #include "class_list.hpp"
 #include "actions.hpp"
 #include "icon.hpp"
-#include "scan/library.hpp"
-#include "util/log.hpp"
+#include "classic/scan/library.hpp"
+#include "classic/util/log.hpp"
 #include <algorithm>
 #include <kernwin.hpp>
 

@@ -1,7 +1,7 @@
-#include "apply/class_types.hpp"
-#include "apply/method_names.hpp"
-#include "util/log.hpp"
-#include "scan/scan.hpp"
+#include "classic/apply/class_types.hpp"
+#include "classic/apply/method_names.hpp"
+#include "classic/util/log.hpp"
+#include "classic/scan/scan.hpp"
 #include "ui/actions.hpp"
 #include "ui/class_list.hpp"
 #include <auto.hpp>

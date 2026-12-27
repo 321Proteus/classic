@@ -1,9 +1,9 @@
 #include "actions.hpp"
-#include "apply/class_types.hpp"
-#include "apply/method_names.hpp"
+#include "classic/apply/class_types.hpp"
+#include "classic/apply/method_names.hpp"
 #include "class_list.hpp"
-#include "db/names.hpp"
-#include "db/settings.hpp"
+#include "classic/db/names.hpp"
+#include "classic/db/settings.hpp"
 #include "settings_form.hpp"
 #include <algorithm>
 

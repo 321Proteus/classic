@@ -4,7 +4,7 @@
  * @file class_list.hpp
  * @brief The window with the classes found
  */
-#include "scan/classes.hpp"
+#include "classic/scan/classes.hpp"
 #include <kernwin.hpp>
 
 namespace classic {

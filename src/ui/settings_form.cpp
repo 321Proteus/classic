@@ -1,6 +1,6 @@
 #include "settings_form.hpp"
 #include "class_list.hpp"
-#include "db/settings.hpp"
+#include "classic/db/settings.hpp"
 #include <algorithm>
 #include <kernwin.hpp>
 

@@ -30,13 +30,8 @@ set_target_properties(classic PROPERTIES
     CXX_STANDARD_REQUIRED ON
 )
 
-if (NOT MSVC)
-    target_compile_options(classic PRIVATE "SHELL:-include type_traits")
-
-    add_library(classic_warnings INTERFACE)
-    target_compile_options(classic_warnings INTERFACE "SHELL:-Wno-format")
-    target_link_libraries(classic PRIVATE classic_warnings)
-endif()
+add_subdirectory(lib)
+target_link_libraries(classic PRIVATE classic::core classic_options)
 
 get_target_property(CLASSIC_PLUGINS_DIR classic LIBRARY_OUTPUT_DIRECTORY)
 set_target_properties(classic PROPERTIES

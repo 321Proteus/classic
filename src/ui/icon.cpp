@@ -1,5 +1,5 @@
 #include "icon.hpp"
-#include "util/log.hpp"
+#include "classic/util/log.hpp"
 #include "logo_svg.h" // generated from assets/logo.svg
 
 namespace classic {
