@@ -11,6 +11,7 @@
 #include "db/names.hpp"
 #include "db/read.hpp"
 #include "db/segments.hpp"
+#include <algorithm>
 #include <nalt.hpp>
 
 namespace classic {
@@ -42,6 +43,14 @@ qstring msvc_class_name(ea_t td) {
 	if (end == qstring::npos) return raw.last() == '@' ? raw : qstring();
 	out.resize(end);
 	return out;
+}
+
+bool is_msvc(const class_list_t& list) {
+	return std::any_of(
+		list.classes.begin(), list.classes.end(), [](const class_t& c) {
+			return c.typeinfo != BADADDR &&
+				   !msvc_class_name(c.typeinfo).empty();
+		});
 }
 
 namespace {

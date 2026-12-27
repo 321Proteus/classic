@@ -2,7 +2,6 @@
 #include "db/names.hpp"
 #include "scan/sources.hpp"
 #include "util/log.hpp"
-#include <algorithm>
 #include <name.hpp>
 
 namespace classic {
@@ -17,14 +16,6 @@ bool has_symbol(ea_t ea) {
 	return f != nullptr && (f->flags & FUNC_LIB) == 0 &&
 		   !has_auto_name(get_flags(ea)) && get_name(&name, ea) > 0 &&
 		   !demangle(name).empty();
-}
-
-bool is_msvc(const class_list_t& list) {
-	return std::any_of(
-		list.classes.begin(), list.classes.end(), [](const class_t& c) {
-			return c.typeinfo != BADADDR &&
-				   !msvc_class_name(c.typeinfo).empty();
-		});
 }
 
 } // namespace

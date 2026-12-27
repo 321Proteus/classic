@@ -64,6 +64,9 @@ std::vector<vtable_t> itanium_vtables_at(ea_t start);
 /** @brief Name of the MSVC class with the type descriptor @p td, or empty */
 qstring msvc_class_name(ea_t td);
 
+/** @brief Whether the classes follow the MSVC ABI */
+bool is_msvc(const class_list_t& list);
+
 /** @brief Reads a 32-bit reference in MSVC RTTI, or BADADDR */
 ea_t msvc_ref(ea_t field);
 
