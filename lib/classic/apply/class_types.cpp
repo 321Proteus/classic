@@ -2,7 +2,7 @@
 #include "classic/db/read.hpp"
 #include "classic/scan/library.hpp"
 #include "classic/scan/sources.hpp"
-#include "this_types.hpp"
+#include "methods/this_types.hpp"
 #include "classic/util/log.hpp"
 #include <algorithm>
 #include <dirtree.hpp>
@@ -236,8 +236,8 @@ void builder_t::build_vtable(const vtable_node_t& node) {
 
 	udt_type_data_t udt;
 	udt.taudt_bits |= TAUDT_VFTABLE;
-	for (size_t i = 0; i < node.names.size(); i++)
-		add_member(udt, node.names[i], slot, i * ptr_size());
+	for (size_t i = 0; i < node.slots.size(); i++)
+		add_member(udt, node.slots[i].name, slot, i * ptr_size());
 	if (save(*node.cls, name, udt) && node.ea != BADADDR)
 		set_vftable_ea(get_type_ordinal(get_idati(), name.c_str()), node.ea);
 }

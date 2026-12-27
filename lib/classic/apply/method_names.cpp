@@ -1,67 +1,15 @@
 #include "method_names.hpp"
-#include "classic/db/names.hpp"
-#include "classic/db/read.hpp"
+#include "classic/scan/sources.hpp"
 #include "classic/util/log.hpp"
+#include "methods/mangle.hpp"
+#include "methods/virtual_methods.hpp"
 #include <funcs.hpp>
 #include <kernwin.hpp>
 #include <name.hpp>
-#include <cstring>
 
 namespace classic {
 
 namespace {
-
-/** @brief The name in the RTTI of @p c, already mangled, or empty */
-qstring rtti_name(const class_t& c) {
-	qstring raw;
-	if (c.typeinfo == BADADDR || !is_loaded(c.typeinfo)) return raw;
-	// MSVC: the text is in the descriptor. Itanium: a pointer to it is
-	if (read_ascii(c.typeinfo + 2 * ptr_size(), &raw) && raw.starts_with(".?A"))
-		return raw;
-
-	const ea_t name = read_ptr(c.typeinfo + ptr_size());
-	if (!read_ascii(is_loaded(name) ? name : untag(name), &raw)) return "";
-	if (raw[0] == '*') raw.remove(0, 1); // GCC: a class local to its file
-	return raw;
-}
-
-/** @brief `.?AVB@a@@` to `??1B@a@@UEAA@XZ` */
-qstring msvc_name(const qstring& rtti, const method_t& m) {
-	const bool ctor = m.kind == method_kind_t::CTOR;
-	const bool deleting = m.variant == variant_t::DELETING;
-
-	qstring out = ctor ? "??0" : deleting ? "??_G" : "??1";
-	out += rtti.c_str() + strlen(".?AV");
-	out += ctor ? "QEAA@ZZ" : deleting ? "UEAAPEAXI@Z" : "UEAA@XZ";
-	return out;
-}
-
-/** @brief `N1a1BE` to `_ZN1a1BD1Ev` */
-qstring itanium_name(const qstring& rtti, const method_t& m) {
-	qstring out = "_ZN";
-	if (rtti[0] == 'N') out += rtti.substr(1, rtti.length() - 1);
-	else
-		out += rtti;
-
-	const bool ctor = m.kind == method_kind_t::CTOR;
-	out += ctor ? 'C' : 'D';
-	switch (m.variant) {
-	case variant_t::COMPLETE: out += '1'; break;
-	case variant_t::BASE:	  out += '2'; break;
-	case variant_t::DELETING: out += '0'; break;
-	}
-	out += ctor ? "Ez" : "Ev";
-	return out;
-}
-
-/** @brief The mangled name of @p m, or empty if IDA couldn't read it. The
- * arguments of constructors aren't known, so they are `...` */
-qstring method_name(const qstring& rtti, const method_t& m) {
-	if (rtti.empty()) return rtti;
-	const qstring name =
-		rtti[0] == '.' ? msvc_name(rtti, m) : itanium_name(rtti, m);
-	return demangle(name).empty() ? qstring() : name;
-}
 
 /** @brief Whether @p ea has a name given by an earlier call. IDA's automatic
  * names aren't mangled */
@@ -77,39 +25,96 @@ void remove_names() {
 			set_name(ea, "", SN_NOWARN);
 }
 
+class namer_t {
+public:
+	size_t failed = 0;
+
+	/** @brief Names the function at @p ea if it has no name */
+	bool set(ea_t ea, const class_t& c, const function_name_t& name) {
+		const func_t* f = get_func(ea);
+		if (f == nullptr || f->start_ea != ea || !has_dummy_name(get_flags(ea)))
+			return false;
+
+		const qstring mangled = mangle(c, name);
+		// SN_FORCE adds a number if there are several
+		if (!mangled.empty() &&
+			set_name(ea, mangled.c_str(),
+				SN_NOWARN | SN_NOCHECK | SN_FORCE | SN_AUTO))
+			return true;
+
+		failed++;
+
+		return false;
+	}
+};
+
+/** @brief What to call the function @p m is about */
+function_name_t virtual_name(const virtual_method_t& m) {
+	const slot_t& slot = *m.get_slot();
+	function_name_t out;
+	if (m.is_thunk) out.adjust = slot.adjust;
+	out.method = slot.type.method;
+
+	if (out.method == DESTRUCTOR) {
+		out.kind = method_kind_t::DTOR;
+
+		// Itanium vtables have two, the second one frees the memory. MSVC ones
+		// have only that
+		const std::vector<slot_t>& slots = m.node->slots;
+		const size_t next = *m.slot + 1;
+		if (next >= slots.size() || slots[next].type.method != DESTRUCTOR)
+			out.variant = variant_t::DELETING;
+
+	} else if (out.method.empty()) {
+		if (m.node->offset == 0) out.method = slot.name;
+		else
+			out.method.sprnt(
+				"method_%" FMT_EA "X_%u", m.node->offset, unsigned(*m.slot));
+	}
+
+	return out;
+}
+
 } // namespace
 
 void name_methods(const class_list_t& list) {
-	size_t named = 0, unsure = 0, failed = 0;
 	remove_names();
 
+	namer_t namer;
+	size_t special = 0, methods = 0, unsure = 0;
+	std::set<ea_t> others;
+	std::set<ea_t> pending;
+
 	for (const class_t& c : list.classes) {
-		const qstring rtti = rtti_name(c);
 		for (const method_t& m : c.methods) {
 			if (!m.from_code) continue;
+
 			if (!m.sure || m.shared) {
-				unsure++;
+				(m.shared ? others : pending).insert(m.ea);
 				continue;
 			}
-
-			const func_t* f = get_func(m.ea);
-			if (f == nullptr || f->start_ea != m.ea ||
-				!has_dummy_name(get_flags(m.ea)))
-				continue;
-			// SN_FORCE adds a number if there are several
-			const qstring name = method_name(rtti, m);
-			if (!name.empty() &&
-				set_name(m.ea, name.c_str(),
-					SN_NOWARN | SN_NOCHECK | SN_FORCE | SN_AUTO))
-				named++;
-			else
-				failed++;
+			others.insert(m.ea);
+			if (namer.set(m.ea, c, { m.kind, "", m.variant })) special++;
 		}
 	}
 
-	cl_log("%u constructors and destructors named, %u left because they are "
-		   "unsure or shared, %u because of their class name",
-		unsigned(named), unsigned(unsure), unsigned(failed));
+	const vtable_tree_t vtables(list);
+	for (const auto& [ea, m] : find_virtual_methods(vtables, is_msvc(list))) {
+		if (!m.slot || others.count(ea) != 0) continue;
+		const function_name_t name = virtual_name(m);
+		// it stores a vtable, so it isn't likely to be anything else
+		if (pending.count(ea) != 0 && name.kind != method_kind_t::DTOR)
+			continue;
+		pending.erase(ea);
+		if (namer.set(ea, *m.node->cls, name))
+			(name.kind == method_kind_t::DTOR ? special : methods)++;
+	}
+	unsure = pending.size();
+
+	cl_log("%u constructors and destructors and %u virtual methods named, %u "
+		   "left because they are unsure, %u because of their class name",
+		unsigned(special), unsigned(methods), unsigned(unsure),
+		unsigned(namer.failed));
 	request_refresh(IWID_NAMES | IWID_FUNCS | IWID_DISASM);
 }
 

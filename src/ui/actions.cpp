@@ -111,11 +111,10 @@ settings_action_t settings_action;
 void register_actions(plugmod_t* owner) {
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(MARK_LIBRARY,
 		"Treat as a library", &mark_library, owner, nullptr, nullptr, -1));
-	register_action(ACTION_DESC_LITERAL_PLUGMOD(NAME_METHODS,
-		"Name constructors and destructors", &name_methods_action, owner,
-		nullptr,
-		"Name those with good evidence in all classes, preserving the already "
-		"existing labels",
+	register_action(ACTION_DESC_LITERAL_PLUGMOD(NAME_METHODS, "Name methods",
+		&name_methods_action, owner, nullptr,
+		"Name the constructors, destructors and virtual methods of all "
+		"classes, preserving the already existing labels",
 		-1));
 	register_action(ACTION_DESC_LITERAL_PLUGMOD(CREATE_TYPES,
 		"Create class types", &create_types, owner, nullptr,

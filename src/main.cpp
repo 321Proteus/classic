@@ -24,8 +24,7 @@ public:
 	~classic_plugin_t() override { classic::unregister_actions(); }
 
 	/** @param arg for scripts, instead of showing the classes: REPORT prints
-	 * them, NAME names their constructors and destructors, TYPES creates the
-	 * types of all */
+	 * them, NAME names their methods, TYPES creates the types of all */
 	bool idaapi run(size_t arg) override {
 		constexpr size_t REPORT = 1, NAME = 2, TYPES = 3;
 

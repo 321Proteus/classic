@@ -5,7 +5,7 @@
  * @brief Makes the types of classes in the local types
  */
 #include "classic/scan/classes.hpp"
-#include "vtable_tree.hpp"
+#include "methods/vtable_tree.hpp"
 
 namespace classic {
 
