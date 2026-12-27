@@ -9,6 +9,7 @@
 #include <funcs.hpp>
 #include <hexrays.hpp>
 #include <intel.hpp>
+#include <memory>
 #include <name.hpp>
 #include <optional>
 
@@ -50,14 +51,29 @@ bool has_symbol(ea_t ea) {
 	return !has_auto_name(get_flags(ea)) && !demangle(get_name(ea)).empty();
 }
 
-/** @brief The register with `this`. 32-bit x86 code has it on the stack, except
- * on Windows, and only the decompiler knows where such a variable is */
+/** @brief The register with `this`, or none if it is on the stack */
 std::optional<int> this_register() {
 	constexpr int X0 = 129; // R0 is 0
 	if (PH.id == PLFM_ARM) return inf_is_64bit() ? X0 : 0;
-	if (PH.id != PLFM_386) return {};
 	if (inf_get_filetype() == f_PE) return R_cx;
 	return inf_is_64bit() ? std::optional<int>(R_di) : std::nullopt;
+}
+
+/** @brief Where the decompiler has `this` */
+std::optional<vdloc_t> this_location(func_t* f) {
+	vdloc_t out;
+	if (const std::optional<int> reg = this_register()) {
+		out.set_reg1(reg2mreg(*reg));
+		return out;
+	}
+
+	hexrays_failure_t failure;
+	const std::unique_ptr<mba_t> code(gen_microcode(
+		mba_ranges_t(f), &failure, nullptr, DECOMP_NO_WAIT, MMAT_GENERATED));
+	if (code == nullptr) return {};
+
+	out.set_stkoff(code->inargoff);
+	return out;
 }
 
 /** @brief Whether the first argument may be the address for an object the
@@ -89,10 +105,7 @@ bool is_typed(ea_t function, const lvar_locator_t& variable) {
 
 void set_this_types(const class_list_t& list, const vtable_tree_t& vtables,
 	const std::set<const class_t*>& classes) {
-	const std::optional<int> reg = this_register();
-	if (!reg || !can_trace() || !init_hexrays_plugin()) return;
-	vdloc_t location;
-	location.set_reg1(reg2mreg(*reg));
+	if (!can_trace() || !init_hexrays_plugin()) return;
 
 	const bool msvc = is_msvc(list);
 	const std::set<ea_t> special = find_special(list);
@@ -109,8 +122,11 @@ void set_this_types(const class_list_t& list, const vtable_tree_t& vtables,
 			continue;
 		if (!msvc && special.count(ea) == 0 && may_return_object(f)) continue;
 
+		const std::optional<vdloc_t> location = this_location(f);
+		if (!location) continue;
+
 		lvar_saved_info_t info;
-		info.ll = lvar_locator_t(location, ea);
+		info.ll = lvar_locator_t(*location, ea);
 		info.name = "this";
 		tinfo_t type;
 		if (is_typed(ea, info.ll) ||
