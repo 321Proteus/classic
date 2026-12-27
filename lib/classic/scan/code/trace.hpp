@@ -59,10 +59,18 @@ struct access_t {
 	op_dtype_t type;
 };
 
+/** @brief A value with the size of a pointer, but not a number, stored at an
+ * offset from the first argument */
+struct store_t {
+	sval_t offset;
+	value_t value;
+};
+
 /** @brief What a function does, in the order of execution */
 struct trace_t {
 	std::vector<event_t> events;
 	std::vector<access_t> accesses;
+	std::vector<store_t> stores;
 	std::vector<return_t> returns;
 	bool uses_args = false; /**< Any but the first one */
 	/** It returns an object by value. the caller passes the address for it,

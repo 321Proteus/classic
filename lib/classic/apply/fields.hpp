@@ -9,8 +9,14 @@
 
 namespace classic {
 
-/** @brief The types of fields by their offsets. No two overlap */
-using fields_t = std::map<asize_t, tinfo_t>;
+/** @brief What is known about the fields of a class, by their offsets */
+struct fields_t {
+	std::map<asize_t, tinfo_t> values; /**< No two overlap */
+	/** What the pointers among them point to */
+	std::map<asize_t, const class_t*> pointers;
+	/** Whole objects. Their fields are among the values too */
+	std::map<asize_t, const class_t*> objects;
+};
 
 /**
  * @brief Finds the fields that constructors, destructors and virtual methods

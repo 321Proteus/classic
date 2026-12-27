@@ -70,6 +70,9 @@ void tracer_t::store(const value_t& address, const value_t& v) {
 		out_.events.push_back(
 			{ event_t::STORE, insn_.ea, ea_t(v.off), address });
 	if (address.kind == value_t::STACK) st_.stack[address.off] = v;
+	if (address.kind == value_t::ARG && address.id == 0 &&
+		v.kind != value_t::CONST)
+		out_.stores.push_back({ address.off, v });
 }
 
 void tracer_t::store_vector(

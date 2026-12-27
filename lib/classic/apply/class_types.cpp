@@ -34,6 +34,12 @@ void add_member(udt_type_data_t& udt, const qstring& name, const tinfo_t& type,
 	m.tafld_bits = flags;
 }
 
+qstring field_name(asize_t offset) {
+	qstring name;
+	name.sprnt("field_%" FMT_EA "X", offset);
+	return name;
+}
+
 /** @brief Fills the space between @p from and @p to with bytes */
 void add_bytes(udt_type_data_t& udt, asize_t from, asize_t to) {
 	if (from >= to) return;
@@ -42,23 +48,6 @@ void add_bytes(udt_type_data_t& udt, asize_t from, asize_t to) {
 	qstring name;
 	name.sprnt("gap%" FMT_EA "X", from);
 	add_member(udt, name, bytes, from);
-}
-
-/** @brief Adds the @p fields between @p from and @p to, and bytes for the space
- * before each
- * @param from moves to the end of the last one */
-void add_fields(
-	udt_type_data_t& udt, const fields_t& fields, asize_t& from, asize_t to) {
-	for (auto it = fields.lower_bound(from); it != fields.end(); it++) {
-		const auto& [offset, type] = *it;
-		const asize_t end = offset + type.get_size();
-		if (end > to) break;
-		add_bytes(udt, from, offset);
-		qstring name;
-		name.sprnt("field_%" FMT_EA "X", offset);
-		add_member(udt, name, type, offset);
-		from = end;
-	}
 }
 
 /** @brief Moves types from the top folder into @p path */
@@ -114,6 +103,10 @@ private:
 	bool save(const class_t& c, const qstring& name, udt_type_data_t& udt);
 	void declare(const qstring& name) const;
 	asize_t size_as_base(const tinfo_t& type) const;
+	void add_values(udt_type_data_t& udt, const fields_t& fields, asize_t& from,
+		asize_t to) const;
+	void add_fields(udt_type_data_t& udt, const fields_t& fields, asize_t& from,
+		asize_t to);
 	void add_members(const class_t& c, udt_type_data_t& udt, asize_t end);
 	void build_vtable(const vtable_node_t& node);
 };
@@ -175,6 +168,54 @@ bool builder_t::save(
 	const uint32 ordinal = get_type_ordinal(get_idati(), name.c_str());
 	(library_.count(&c) != 0 ? libraries_ : own_).push_back(ordinal);
 	return true;
+}
+
+/** @brief Adds the numbers and pointers between @p from and @p to, and bytes
+ * for the space before each
+ * @param from moves to the end of the last one */
+void builder_t::add_values(udt_type_data_t& udt, const fields_t& fields,
+	asize_t& from, asize_t to) const {
+	const auto& values = fields.values;
+
+	for (auto it = values.lower_bound(from); it != values.end(); it++) {
+		auto [offset, type] = *it;
+		const asize_t end = offset + type.get_size();
+		if (end > to) break;
+
+		const auto pointer = fields.pointers.find(offset);
+		if (pointer != fields.pointers.end() &&
+			!list_.is_ambiguous(pointer->second->name)) {
+			const qstring object = type_name(*pointer->second);
+
+			declare(object);
+			type.get_named_type(get_idati(), object.c_str());
+			type.create_ptr(type);
+		}
+
+		add_bytes(udt, from, offset);
+		add_member(udt, field_name(offset), type, offset);
+		from = end;
+	}
+}
+
+/** @brief Adds whole objects too, except for those that don't fit */
+void builder_t::add_fields(
+	udt_type_data_t& udt, const fields_t& fields, asize_t& from, asize_t to) {
+	for (const auto& [offset, cls] : fields.objects) {
+		if (offset < from || offset >= to || build(*cls) == 0) continue;
+
+		tinfo_t type;
+		if (!get_type(type_name(*cls), &type) ||
+			offset % type.get_alignment() != 0 || type.get_size() > to - offset)
+			continue;
+
+		add_values(udt, fields, from, offset);
+		add_bytes(udt, from, offset);
+		add_member(udt, field_name(offset), type, offset);
+		from = offset + type.get_size();
+	}
+
+	add_values(udt, fields, from, to);
 }
 
 /** @brief Adds the direct bases, and the fields between them. Virtual ones
