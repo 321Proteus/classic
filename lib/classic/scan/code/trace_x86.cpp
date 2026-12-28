@@ -21,16 +21,17 @@ struct abi_t {
 };
 
 const abi_t& abi() {
-	static const abi_t WIN64 = { { R_cx, R_dx, R_r8, R_r9 },
+	// not WIN32 and WIN64: those are macros on Windows
+	static const abi_t MS_X64 = { { R_cx, R_dx, R_r8, R_r9 },
 		{ R_ax, R_cx, R_dx, R_r8, R_r9, R_r10, R_r11 }, 6 };
-	static const abi_t SYSV64 = { { R_di, R_si, R_dx, R_cx, R_r8, R_r9 },
+	static const abi_t SYSV_X64 = { { R_di, R_si, R_dx, R_cx, R_r8, R_r9 },
 		{ R_ax, R_cx, R_dx, R_si, R_di, R_r8, R_r9, R_r10, R_r11 }, VECTORS };
-	static const abi_t WIN32 = { { R_cx }, { R_ax, R_cx, R_dx }, VECTORS };
-	static const abi_t SYSV32 = { {}, { R_ax, R_cx, R_dx }, VECTORS };
+	static const abi_t MS_X86 = { { R_cx }, { R_ax, R_cx, R_dx }, VECTORS };
+	static const abi_t SYSV_X86 = { {}, { R_ax, R_cx, R_dx }, VECTORS };
 
 	const bool is_pe = inf_get_filetype() == f_PE;
-	if (inf_is_64bit()) return is_pe ? WIN64 : SYSV64;
-	return is_pe ? WIN32 : SYSV32;
+	if (inf_is_64bit()) return is_pe ? MS_X64 : SYSV_X64;
+	return is_pe ? MS_X86 : SYSV_X86;
 }
 
 /** @brief The number of the whole register @p r is a part of, or -1 */

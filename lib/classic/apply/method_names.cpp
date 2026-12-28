@@ -1,6 +1,7 @@
 #include "method_names.hpp"
 #include "classic/scan/sources.hpp"
 #include "classic/util/log.hpp"
+#include "classic/util/refresh.hpp"
 #include "methods/mangle.hpp"
 #include "methods/virtual_methods.hpp"
 #include <funcs.hpp>
@@ -115,7 +116,7 @@ void name_methods(const class_list_t& list) {
 		   "left because they are unsure, %u because of their class name",
 		unsigned(special), unsigned(methods), unsigned(unsure),
 		unsigned(namer.failed));
-	request_refresh(IWID_NAMES | IWID_FUNCS | IWID_DISASM);
+	refresh_windows({ BWN_NAMES, BWN_FUNCS, BWN_DISASM });
 }
 
 } // namespace classic

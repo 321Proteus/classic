@@ -6,6 +6,7 @@
 #include "methods/this_types.hpp"
 #include "methods/vtable_data.hpp"
 #include "classic/util/log.hpp"
+#include "classic/util/refresh.hpp"
 #include <algorithm>
 #include <dirtree.hpp>
 #include <kernwin.hpp>
@@ -390,7 +391,7 @@ void create_class_types(
 	set_vtable_types(list, vtables, builder.built());
 	set_this_types(list, vtables, { classes.begin(), classes.end() });
 	hide_wait_box();
-	request_refresh(IWID_TILS | IWID_PSEUDOCODE | IWID_NAMES | IWID_DISASM);
+	refresh_windows({ BWN_TILS, BWN_PSEUDOCODE, BWN_NAMES, BWN_DISASM });
 }
 
 } // namespace classic
