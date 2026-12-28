@@ -16,7 +16,7 @@ namespace {
 bool is_identifier(const qstring& s) {
 	auto is_valid = [](char c) { return isalnum(uchar(c)) || c == '_'; };
 	return !s.empty() && !isdigit(uchar(s[0])) &&
-		   std::all_of(s.begin(), s.end(), is_valid);
+		   std::all_of(s.c_str(), s.c_str() + s.length(), is_valid);
 }
 
 } // namespace

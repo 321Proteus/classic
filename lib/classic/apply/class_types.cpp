@@ -4,6 +4,7 @@
 #include "classic/scan/sources.hpp"
 #include "fields.hpp"
 #include "methods/this_types.hpp"
+#include "methods/vtable_data.hpp"
 #include "classic/util/log.hpp"
 #include <algorithm>
 #include <dirtree.hpp>
@@ -77,6 +78,14 @@ public:
 	/** @brief Makes the type of @p c, and those of its bases before
 	 * @return the size it has as a base, 0 if there is no type */
 	asize_t build(const class_t& c);
+
+	/** @brief The classes that were built with bbases and members */
+	std::set<const class_t*> built() const {
+		std::set<const class_t*> out;
+		for (const auto& [c, size] : sizes_)
+			out.insert(c);
+		return out;
+	}
 
 	void finish() const {
 		move_types(own_, FOLDER);
@@ -378,9 +387,10 @@ void create_class_types(
 	builder.finish();
 
 	end_type_updating(UTP_STRUCT);
+	set_vtable_types(list, vtables, builder.built());
 	set_this_types(list, vtables, { classes.begin(), classes.end() });
 	hide_wait_box();
-	request_refresh(IWID_TILS | IWID_PSEUDOCODE);
+	request_refresh(IWID_TILS | IWID_PSEUDOCODE | IWID_NAMES | IWID_DISASM);
 }
 
 } // namespace classic

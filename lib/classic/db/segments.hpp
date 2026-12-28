@@ -87,7 +87,8 @@ inline ea_t read_slot(ea_t ea) { return code_address(read_ptr(ea)); }
 /** @brief Whether @p ea can be what a vtable slot points to */
 inline bool is_func_target(ea_t ea) {
 	ea = code_address(ea);
-	const segment_t* s = getseg(ea);
+	// ELF libraries start at address 0, so a null pointer looks valid
+	const segment_t* s = ea == 0 ? nullptr : getseg(ea);
 	if (s == nullptr) return false;
 
 	if (s->type == SEG_XTRN) return true; // an imported method

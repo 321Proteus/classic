@@ -9,6 +9,8 @@ target_sources(classic_core PRIVATE
     this_types.hpp
     virtual_methods.cpp
     virtual_methods.hpp
+    vtable_data.cpp
+    vtable_data.hpp
     vtable_tree.cpp
     vtable_tree.hpp
 )
