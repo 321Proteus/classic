@@ -71,45 +71,43 @@ qstring itanium_member(const function_name_t& f) {
 	return out;
 }
 
+/** @brief `N1a1BE` to `N1a1B`: what the names of members start with, or empty
+ */
+qstring itanium_scope(const class_t& c, const qstring& rtti) {
+	if (rtti[0] == 'N') return rtti.substr(0, rtti.length() - 1);
+	if (rtti[0] != 'Z') return qstring("N") + rtti;
+
+	// local to a function: `Z1fvE1B` to `Z1fvEN1B`. The function may have any
+	// number of E, so see what the name reads like
+	for (size_t i = rtti.length() - 1; i-- > 0;) {
+		if (rtti[i] != 'E') continue;
+
+		qstring scope = rtti;
+		scope.insert(i + 1, 'N');
+		qstring cls, name;
+		if (split_scope(
+				demangle(qstring("_Z") + scope + "1fEv"), &cls, &name) &&
+			cls == c.name)
+			return scope;
+	}
+
+	return "";
+}
+
 /** @brief `N1a1BE` to `_ZN1a1BD1Ev` */
 qstring itanium_name(
 	const class_t& c, const qstring& rtti, const function_name_t& f) {
-	const qstring member = itanium_member(f);
+	const qstring scope = itanium_scope(c, rtti);
+	if (scope.empty()) return "";
+
 	const char* args = f.kind == method_kind_t::DTOR ? "Ev" : "Ez";
-
-	auto finish = [&](const qstring& scope) {
-		return qstring("_Z") + scope + member + args;
-	};
-
-	qstring scope;
-	if (rtti[0] == 'N') scope = rtti.substr(0, rtti.length() - 1);
-	else if (rtti[0] != 'Z')
-		scope = qstring("N") + rtti;
-	else {
-		// local to a function: `Z1fvE1B` to `Z1fvEN1B`. The function may have
-		// any number of E, so see what the name reads like
-		for (size_t i = rtti.length() - 1; i-- > 0 && scope.empty();) {
-			if (rtti[i] != 'E') continue;
-
-			qstring with_n = rtti;
-			with_n.insert(i + 1, 'N');
-			qstring cls, name;
-
-			if (split_scope(demangle(finish(with_n)), &cls, &name) &&
-				cls == c.name)
-				scope = with_n;
-		}
-
-		if (scope.empty()) return "";
-	}
-
-	qstring out = finish(scope);
-	if (f.adjust == 0) return out;
+	const qstring out = scope + itanium_member(f) + args;
+	if (f.adjust == 0) return qstring("_Z") + out;
 
 	qstring thunk;
 	thunk.sprnt("_ZTh%s%" FMT_EA "u_", f.adjust < 0 ? "n" : "",
 		f.adjust < 0 ? uval_t(-f.adjust) : uval_t(f.adjust));
-	return thunk + out.substr(strlen("_Z"));
+	return thunk + out;
 }
 
 } // namespace
@@ -120,6 +118,43 @@ qstring mangle(const class_t& c, const function_name_t& f) {
 
 	const qstring out =
 		rtti[0] == '.' ? msvc_name(rtti, f) : itanium_name(c, rtti, f);
+
+	return demangle(out).empty() ? qstring() : out;
+}
+
+qstring mangle_vtable(
+	const class_t& c, const std::vector<const class_t*>& bases) {
+	const qstring rtti = rtti_name(c);
+	if (!rtti.starts_with(".?A")) return "";
+
+	qstring out = qstring("??_7") + (rtti.c_str() + strlen(".?AV")) + "6B";
+	for (const class_t* base : bases) {
+		const qstring name = rtti_name(*base);
+		if (!name.starts_with(".?A")) return "";
+		out += name.c_str() + strlen(".?AV");
+	}
+	out += "@";
+
+	const qstring text = demangle(out);
+	if (text.find(c.name + "::`vftable'") == qstring::npos) return "";
+	for (const class_t* base : bases)
+		if (text.find(qstring("`") + base->name + "'") == qstring::npos)
+			return "";
+
+	return out;
+}
+
+qstring mangle_vtable(const class_t& c, sval_t offset) {
+	const qstring rtti = rtti_name(c);
+	if (rtti.empty() || rtti[0] == '.') return "";
+	const qstring scope = itanium_scope(c, rtti);
+	if (scope.empty()) return "";
+
+	qstring member = "vftable";
+	if (offset != 0) member.cat_sprnt("_%04" FMT_EA "X", offset);
+	qstring out;
+	out.sprnt(
+		"_Z%s%u%sE", scope.c_str(), unsigned(member.length()), member.c_str());
 
 	return demangle(out).empty() ? qstring() : out;
 }
